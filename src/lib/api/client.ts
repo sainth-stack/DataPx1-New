@@ -34,7 +34,7 @@ export const authClient = axios.create({
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 0,
+  timeout: 30_000,              // 30s default; long-running calls pass timeout:0 individually
   headers: { "Content-Type": "application/json" },
 });
 

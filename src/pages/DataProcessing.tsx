@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -18,6 +19,11 @@ import {
   getCorrelationStrength,
 } from "@/lib/colorThresholds";
 import { friendlyColumnName } from "@/lib/friendlyLabels";
+import { DatasetScopeGate } from "@/components/dataset/DatasetScopeGate";
+import { DataProcessingPageSkeleton } from "@/components/dataset/PageLoadingSkeleton";
+import { useSidebarMachineScope } from "@/hooks/useSidebarMachineScope";
+import { qk } from "@/lib/queryKeys";
+import { hasDatasetBeenRefreshed, markDatasetRefreshed } from "@/lib/datasetRefreshGate";
 
 interface OverviewData {
   total_rows: number;
@@ -60,6 +66,9 @@ interface RawPreviewData {
   rows: unknown[][];
   totalRows: number;
   is_synthetic?: boolean;
+  machine_filter_unmatched?: boolean;
+  machine_filter_requested?: string;
+  available_machine_ids?: string[];
 }
 
 interface DistributionData {
@@ -110,101 +119,97 @@ function formatCell(value: unknown, columnType?: string): ReactNode {
 }
 
 export default function DataProcessing() {
+  return (
+    <DatasetScopeGate feature="Data Processing" skeleton={<DataProcessingPageSkeleton />}>
+      <DataProcessingBody />
+    </DatasetScopeGate>
+  );
+}
+
+function DataProcessingBody() {
   const { activeDatasetId, activeDataset, loading: datasetLoading } = useDataset();
+  const { isMachine, identity } = useSidebarMachineScope();
+  /** Must match values in the dataset `machine_id` column (canonical twin id), not other datasets' twins. */
+  const rawMachineFilter = useMemo(() => {
+    if (!isMachine) return undefined;
+    const id = identity?.telemetryMachineId?.trim();
+    return id || undefined;
+  }, [isMachine, identity]);
+  const enabled = !datasetLoading && !!activeDatasetId;
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [overview, setOverview] = useState<OverviewData | null>(null);
-  const [statisticalSummary, setStatisticalSummary] = useState<StatisticalSummaryData | null>(null);
-  const [features, setFeatures] = useState<FeaturesData | null>(null);
-  const [rawPreview, setRawPreview] = useState<RawPreviewData | null>(null);
+  // ── Refresh parquet once per session per dataset ──────────────────────────
+  useQuery({
+    queryKey: ["dp", "refresh", activeDatasetId],
+    queryFn: async () => {
+      if (!activeDatasetId || hasDatasetBeenRefreshed(activeDatasetId)) return null;
+      await dataProcessingApi.refreshDataset(activeDatasetId).catch((e) =>
+        console.warn("Dataset refresh warning:", e),
+      );
+      markDatasetRefreshed(activeDatasetId);
+      return null;
+    },
+    enabled,
+    staleTime: Infinity, // never re-run automatically
+    gcTime: Infinity,
+    retry: false,
+  });
+
+  const { data: overview, isLoading: overviewLoading, error: overviewError } = useQuery({
+    queryKey: qk.dpOverview(activeDatasetId ?? ""),
+    queryFn: () => dataProcessingApi.getOverview(activeDatasetId!),
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: statisticalSummary, isLoading: statsLoading } = useQuery({
+    queryKey: qk.dpStats(activeDatasetId ?? ""),
+    queryFn: () => dataProcessingApi.getStatisticalSummary(activeDatasetId!),
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: features, isLoading: featuresLoading } = useQuery({
+    queryKey: qk.dpFeatures(activeDatasetId ?? ""),
+    queryFn: () => dataProcessingApi.getFeatures(activeDatasetId!),
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: rawPreview, isLoading: rawLoading } = useQuery({
+    queryKey: qk.dpRaw(activeDatasetId ?? "", rawMachineFilter),
+    queryFn: () => dataProcessingApi.getRawDataPreview(activeDatasetId!, 50, 0, rawMachineFilter),
+    enabled,
+    staleTime: 2 * 60 * 1000,
+  });
+
+  // Track selected feature from features result
+  const defaultFeature = features?.default_feature ?? "";
+  const defaultTarget = features?.default_target ?? "";
   const [selectedFeature, setSelectedFeature] = useState("");
-  const [distribution, setDistribution] = useState<DistributionData | null>(null);
-  const [featureAnalysis, setFeatureAnalysis] = useState<FeatureAnalysisData | null>(null);
-  const [distributionLoading, setDistributionLoading] = useState(false);
-  const [featureAnalysisLoading, setFeatureAnalysisLoading] = useState(false);
+  const resolvedFeature = selectedFeature || defaultFeature;
+  const resolvedTarget = defaultTarget;
 
-  useEffect(() => {
-    if (datasetLoading) return;
+  const { data: distribution, isLoading: distributionLoading } = useQuery({
+    queryKey: qk.dpDistribution(activeDatasetId ?? "", resolvedFeature),
+    queryFn: () => dataProcessingApi.getDistribution(activeDatasetId!, resolvedFeature),
+    enabled: enabled && !!resolvedFeature,
+    staleTime: 5 * 60 * 1000,
+  });
 
-    void (async () => {
-      if (!activeDatasetId) {
-        setError("No datasets available. Please select a dataset in Data Ingestion first.");
-        setLoading(false);
-        return;
-      }
+  const { data: featureAnalysis, isLoading: featureAnalysisLoading } = useQuery({
+    queryKey: qk.dpFeatureAnalysis(activeDatasetId ?? "", resolvedTarget),
+    queryFn: () => dataProcessingApi.getFeatureAnalysis(activeDatasetId!, resolvedTarget || undefined),
+    enabled: enabled && !!resolvedTarget,
+    staleTime: 10 * 60 * 1000,
+  });
 
-      try {
-        setLoading(true);
-        setError(null);
+  const loading = overviewLoading || statsLoading || featuresLoading;
+  const error = overviewError
+    ? dataProcessingApi.extractMessage(overviewError, "Failed to load data processing")
+    : null;
 
-        void dataProcessingApi.refreshDataset(activeDatasetId).catch((refreshErr) => {
-          console.warn("Dataset refresh warning:", refreshErr);
-        });
-
-        const [overviewRes, statsRes, featuresRes, rawRes] = await Promise.all([
-          dataProcessingApi.getOverview(activeDatasetId),
-          dataProcessingApi.getStatisticalSummary(activeDatasetId),
-          dataProcessingApi.getFeatures(activeDatasetId),
-          dataProcessingApi.getRawDataPreview(activeDatasetId, 50, 0),
-        ]);
-
-        setOverview(overviewRes);
-        setStatisticalSummary(statsRes);
-        setFeatures(featuresRes);
-        setRawPreview(rawRes);
-        setSelectedFeature(featuresRes.default_feature);
-        void loadFeatureAnalysis(activeDatasetId, featuresRes.default_target);
-      } catch (err) {
-        console.error("Error initializing data processing:", err);
-        setError(dataProcessingApi.extractMessage(err, "Failed to load data processing"));
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [activeDatasetId, datasetLoading]);
-
-  useEffect(() => {
-    if (activeDatasetId && selectedFeature && features) {
-      void loadDistribution(activeDatasetId, selectedFeature);
-    }
-  }, [selectedFeature, activeDatasetId, features]);
-
-  const loadDistribution = async (datasetId: string, feature: string) => {
-    try {
-      setDistributionLoading(true);
-      const data = await dataProcessingApi.getDistribution(datasetId, feature);
-      setDistribution(data);
-    } catch (err) {
-      console.error("Error loading distribution:", err);
-      setDistribution(null);
-    } finally {
-      setDistributionLoading(false);
-    }
-  };
-
-  const loadFeatureAnalysis = async (datasetId: string, targetColumn?: string) => {
-    try {
-      setFeatureAnalysisLoading(true);
-      const data = await dataProcessingApi.getFeatureAnalysis(datasetId, targetColumn || undefined);
-      setFeatureAnalysis(data);
-    } catch (err) {
-      console.error("Error loading feature analysis:", err);
-      setFeatureAnalysis(null);
-    } finally {
-      setFeatureAnalysisLoading(false);
-    }
-  };
-
-  if (loading || (datasetLoading && !overview)) {
-    return (
-      <div className="flex items-center justify-center h-[60vh]">
-        <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4 text-accent" />
-          <p className="text-sm text-muted-foreground">Loading data processing...</p>
-        </div>
-      </div>
-    );
+  if (loading || !overview) {
+    return <DataProcessingPageSkeleton />;
   }
 
   if (error) {
@@ -238,6 +243,7 @@ export default function DataProcessing() {
     }));
   const rawColumns = rawPreview ? Object.keys(rawPreview.columns) : [];
   const rawRows = rawPreview?.rows ?? [];
+  const rawPreviewTotal = rawPreview?.totalRows ?? totalRows;
   const distributionChartData =
     distribution?.plot?.bins?.map((bin) => ({ bucket: bin.label, count: bin.count })) ?? [];
   const importanceData = featureAnalysis?.features.slice(0, 12) ?? [];
@@ -279,13 +285,34 @@ export default function DataProcessing() {
 
         {/* RAW DATA */}
         <TabsContent value="raw" className="space-y-4 mt-4">
+          {rawPreview?.machine_filter_unmatched && (
+            <Alert className="border-amber-500/30 bg-amber-500/5">
+              <AlertCircle className="h-4 w-4 text-amber-600" />
+              <AlertTitle>Machine not in this dataset</AlertTitle>
+              <AlertDescription>
+                {rawPreview.machine_filter_requested
+                  ? `"${rawPreview.machine_filter_requested}" has no rows in this dataset. `
+                  : ""}
+                Pick a machine from the sidebar for this dataset
+                {(rawPreview.available_machine_ids?.length ?? 0) > 0 && (
+                  <> (e.g. {rawPreview.available_machine_ids!.slice(0, 3).join(", ")})</>
+                )}
+                . Showing unfiltered preview below.
+              </AlertDescription>
+            </Alert>
+          )}
           <Card className="rounded-card p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-semibold">
                 Raw Data Preview (first {rawRows.length} rows)
               </h2>
               <div className="flex items-center gap-2">
-                <Badge variant="outline" className="text-[10px]">{totalRows.toLocaleString()} total rows</Badge>
+                {rawLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                <Badge variant="outline" className="text-[10px]">
+                  {rawMachineFilter
+                    ? `${rawPreviewTotal.toLocaleString()}${rawRows.length >= 50 ? "+" : ""} rows (machine)`
+                    : `${rawPreviewTotal.toLocaleString()} total rows`}
+                </Badge>
                 {rawPreview?.is_synthetic && (
                   <Badge variant="outline" className="text-[10px] border-accent/30 text-accent">Synthetic</Badge>
                 )}

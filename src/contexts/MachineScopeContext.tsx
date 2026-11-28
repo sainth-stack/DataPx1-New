@@ -1,29 +1,17 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useOemIntelligence } from "@/contexts/OemIntelligenceContext";
 
-type MachineScope = "single" | "fleet";
-
-interface MachineScopeContextType {
-  scope: MachineScope;
-  setScope: (s: MachineScope) => void;
-  selectedMachineId: string;
-  setSelectedMachineId: (id: string) => void;
-}
-
-const MachineScopeContext = createContext<MachineScopeContextType | undefined>(undefined);
-
+/** Sidebar Intelligence scope is the source of truth (see useOemIntelligence). */
 export function MachineScopeProvider({ children }: { children: ReactNode }) {
-  const [scope, setScope] = useState<MachineScope>("fleet");
-  const [selectedMachineId, setSelectedMachineId] = useState<string>("M-101");
-
-  return (
-    <MachineScopeContext.Provider value={{ scope, setScope, selectedMachineId, setSelectedMachineId }}>
-      {children}
-    </MachineScopeContext.Provider>
-  );
+  return children;
 }
 
 export function useMachineScope() {
-  const ctx = useContext(MachineScopeContext);
-  if (!ctx) throw new Error("useMachineScope must be used within MachineScopeProvider");
-  return ctx;
+  const { scope: oemScope, mid, setScope, setMid } = useOemIntelligence();
+  return {
+    scope: oemScope === "machine" ? ("single" as const) : ("fleet" as const),
+    setScope: (s: "single" | "fleet") => setScope(s === "single" ? "machine" : "fleet"),
+    selectedMachineId: mid,
+    setSelectedMachineId: setMid,
+  };
 }

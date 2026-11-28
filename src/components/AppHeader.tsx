@@ -23,6 +23,11 @@ const routeNames: Record<string, string> = {
   "/bot": "Vector Agents",
   "/data-quality": "Data Quality Assessment",
   "/data-modelling": "Data Modelling & Prescriptive AI",
+  "/oem-intelligence": "Machine Intelligence",
+  "/oem-intelligence/pm": "Predictive Maintenance",
+  "/oem-intelligence/energy": "Energy Optimization",
+  "/oem-intelligence/supply": "Supply Chain Optimization",
+  "/oem-intelligence/ops": "Asset Operations Optimization",
   "/reports": "Reports",
   "/admin": "Administration",
 };
@@ -30,6 +35,10 @@ const routeNames: Record<string, string> = {
 const segmentLabels: Record<string, string> = {
   bot: "Vector Agents",
   "vector-ai": "Vector Agents",
+  pm: "Predictive Maintenance",
+  energy: "Energy Optimization",
+  supply: "Supply Chain Optimization",
+  ops: "Asset Operations Optimization",
 };
 
 export function AppHeader() {

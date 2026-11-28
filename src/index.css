@@ -64,6 +64,25 @@
     --sidebar-muted: 213 40% 40%;
     --sidebar-deep: 213 52% 24%;
     --sidebar-cyan: 180 80% 50%;
+
+    /* Machine Intelligence (HTML prototype tokens) */
+    --oem-bg: 216 33% 96%;
+    --oem-accent: 221 83% 53%;
+    --oem-accent-ink: 224 76% 40%;
+    --oem-accent-soft: 220 79% 95%;
+    --oem-crit: 21 90% 48%;
+    --oem-crit-ink: 17 88% 34%;
+    --oem-crit-soft: 24 93% 94%;
+    --oem-warn: 43 96% 42%;
+    --oem-warn-ink: 32 95% 30%;
+    --oem-warn-soft: 45 93% 92%;
+    --oem-good: 152 69% 19%;
+    --oem-side: 213 52% 15%;
+    --oem-side2: 213 47% 19%;
+    --oem-side3: 213 42% 31%;
+    --oem-side-ink: 213 32% 78%;
+    --oem-side-mute: 213 24% 66%;
+    --oem-side-line: 213 38% 27%;
   }
 
   .dark {
@@ -110,14 +129,31 @@
   }
 }
 
-/* Skeleton shimmer */
+/* Skeleton shimmer — visible “loading” sweep across placeholder blocks */
 @keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes skeleton-bar-pulse {
+  0%,
+  100% { opacity: 1; }
+  50% { opacity: 0.65; }
 }
 
 .skeleton-shimmer {
-  background: linear-gradient(90deg, hsl(var(--muted)) 25%, hsl(var(--muted) / 0.5) 50%, hsl(var(--muted)) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.5s ease-in-out infinite;
+  background: linear-gradient(
+    105deg,
+    hsl(var(--muted)) 0%,
+    hsl(var(--muted)) 35%,
+    hsl(var(--background)) 50%,
+    hsl(var(--muted)) 65%,
+    hsl(var(--muted)) 100%
+  );
+  background-size: 220% 100%;
+  animation: shimmer 1.15s ease-in-out infinite;
+}
+
+.skeleton-page-shell {
+  animation: skeleton-bar-pulse 2s ease-in-out infinite;
 }

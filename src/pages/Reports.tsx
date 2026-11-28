@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,9 @@ import {
   type AgentLog, type PerfRow, type SensorRow,
   mapReportRows, REPORT_SOURCE_API, REPORT_SOURCE_UI, toApiColumns,
 } from "@/lib/reportsMappers";
+import { DatasetScopeGate } from "@/components/dataset/DatasetScopeGate";
+import { ReportsPageSkeleton, TabPanelSkeleton } from "@/components/dataset/PageLoadingSkeleton";
+import { qk } from "@/lib/queryKeys";
 
 // -------- Types & catalog (columns only; rows from API) --------
 
@@ -189,8 +193,17 @@ function normaliseRole(role: string | string[] | undefined): string {
 }
 
 export default function Reports() {
-  const { activeRegistryId, activeDataset, loading: datasetLoading, error: datasetError } = useDataset();
+  return (
+    <DatasetScopeGate feature="Analytics & Reports" skeleton={<ReportsPageSkeleton />}>
+      <ReportsBody />
+    </DatasetScopeGate>
+  );
+}
+
+function ReportsBody() {
+  const { activeRegistryId, activeDataset, error: datasetError } = useDataset();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const normRole = normaliseRole(user?.role);
   const tabOrder = ROLE_TAB_ORDER[normRole] ?? DEFAULT_TAB_ORDER;
   const roleContext = ROLE_REPORT_CONTEXT[normRole] ?? null;
@@ -201,19 +214,115 @@ export default function Reports() {
   const [activeTab, setActiveTab] = useState(tabOrder[0]);
   const [refreshing, setRefreshing] = useState(false);
 
-  const [agentLogs, setAgentLogs] = useState<AgentLog[]>([]);
-  const [performanceRows, setPerformanceRows] = useState<PerfRow[]>([]);
-  const [sensorRows, setSensorRows] = useState<SensorRow[]>([]);
+  // ── Tab activation flags (lazy load) ──────────────────────────────────────
+  const [agentsActivated, setAgentsActivated] = useState(activeTab === "agents");
+  const [perfActivated, setPerfActivated] = useState(activeTab === "perf");
+  const [sensorsActivated, setSensorsActivated] = useState(activeTab === "sensors");
+  const [customActivated, setCustomActivated] = useState(activeTab === "custom");
 
-  const [tabState, setTabState] = useState<Record<SourceKey, TabState>>({
-    agents: { loaded: false, loading: false, error: null, meta: defaultTabMeta.agents },
-    perf: { loaded: false, loading: false, error: null, meta: defaultTabMeta.perf },
-    sensors: { loaded: false, loading: false, error: null, meta: defaultTabMeta.sensors },
+  // ── React Query for each tab ───────────────────────────────────────────────
+  const { data: agentsData, isLoading: agentsLoading, error: agentsError } = useQuery({
+    queryKey: qk.reportsAgents(activeRegistryId),
+    queryFn: () => reportsApi.getAgentIntelligence(activeRegistryId!),
+    enabled: !!activeRegistryId && agentsActivated,
+    staleTime: 5 * 60 * 1000,
   });
+  const agentLogs = (agentsData?.data?.records ?? []).map((r: Record<string, unknown>) =>
+    mapReportRows("agents", [r])[0] as AgentLog,
+  );
 
-  const [customLoading, setCustomLoading] = useState(false);
-  const [customError, setCustomError] = useState<string | null>(null);
-  const [customLoaded, setCustomLoaded] = useState(false);
+  const { data: perfData, isLoading: perfLoading, error: perfError } = useQuery({
+    queryKey: qk.reportsPerf(activeRegistryId),
+    queryFn: () => reportsApi.getAssetPerformance(activeRegistryId!),
+    enabled: !!activeRegistryId && perfActivated,
+    staleTime: 5 * 60 * 1000,
+  });
+  const performanceRows = (perfData?.data?.records ?? []).map((r: Record<string, unknown>) =>
+    mapReportRows("perf", [r])[0] as PerfRow,
+  );
+
+  const { data: sensorsData, isLoading: sensorsLoading, error: sensorsError } = useQuery({
+    queryKey: qk.reportsSensors(activeRegistryId),
+    queryFn: () => reportsApi.getSensorDiagnostics(activeRegistryId!),
+    enabled: !!activeRegistryId && sensorsActivated,
+    staleTime: 5 * 60 * 1000,
+  });
+  const sensorRows = (sensorsData?.data?.records ?? []).map((r: Record<string, unknown>) =>
+    mapReportRows("sensors", [r])[0] as SensorRow,
+  );
+
+  const { data: customData, isLoading: customLoading, error: customErr } = useQuery({
+    queryKey: qk.reportsCustom(),
+    queryFn: () => reportsApi.listCustomReports(),
+    enabled: customActivated,
+    staleTime: Infinity, // user-generated; never auto-stale
+  });
+  const customError = customErr ? reportsApi.extractMessage(customErr) : null;
+
+  // Merge custom from API with freshly-generated in-session reports
+  useEffect(() => {
+    if (!customData) return;
+    const cached = new Map(generated.filter((r) => r.rows.length).map((r) => [r.id, r]));
+    const merged = (customData as Record<string, unknown>[]).map((item) => ({
+      id: String(item.id),
+      title: String(item.title),
+      source: String(item.source),
+      prompt: String(item.prompt ?? ""),
+      recordCount: Number(item.recordCount ?? 0),
+      createdAt: String(item.createdAt ?? new Date().toISOString()),
+      rows: (cached.get(String(item.id))?.rows ?? (item.records as Record<string, unknown>[] | undefined) ?? []) as Record<string, unknown>[],
+      columns: cached.get(String(item.id))?.columns ?? [],
+    }));
+    setGenerated((prev) => {
+      const inSession = prev.filter((r) => !merged.some((m) => m.id === r.id));
+      return [...inSession, ...merged];
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customData]);
+
+  // Build tabState from React Query for compat with existing render code
+  const tabState: Record<SourceKey, TabState> = {
+    agents: {
+      loaded: !agentsLoading && !agentsError,
+      loading: agentsLoading,
+      error: agentsError ? reportsApi.extractMessage(agentsError) : null,
+      meta: {
+        title: "Autonomous Agent Actions",
+        subtitle: agentsData?.data?.dateRange
+          ? `${(agentsData.data.dateRange as { start?: string }).start ?? ""} → ${(agentsData.data.dateRange as { end?: string }).end ?? ""}`
+          : "Last 7 days",
+        count: agentsData?.data?.total ?? agentLogs.length,
+      },
+    },
+    perf: {
+      loaded: !perfLoading && !perfError,
+      loading: perfLoading,
+      error: perfError ? reportsApi.extractMessage(perfError) : null,
+      meta: {
+        title: "Asset Performance Metrics",
+        subtitle: (perfData?.data?.summary as { avgOEE?: number } | undefined)?.avgOEE != null
+          ? `Avg OEE ${(perfData!.data.summary as { avgOEE: number }).avgOEE}%`
+          : activeDataset?.display_name ?? "Active dataset",
+        count: perfData?.data?.total ?? performanceRows.length,
+      },
+    },
+    sensors: {
+      loaded: !sensorsLoading && !sensorsError,
+      loading: sensorsLoading,
+      error: sensorsError ? reportsApi.extractMessage(sensorsError) : null,
+      meta: {
+        title: "Sensor Diagnostic Readings",
+        subtitle: (() => {
+          const s = sensorsData?.data?.summary as { alerts?: number; watches?: number } | undefined;
+          const parts: string[] = [];
+          if (s?.alerts) parts.push(`${s.alerts} alerts`);
+          if (s?.watches) parts.push(`${s.watches} watch`);
+          return parts.length ? parts.join(", ") : "Latest events";
+        })(),
+        count: sensorsData?.data?.total ?? sensorRows.length,
+      },
+    },
+  };
 
   // Builder form state
   const [title, setTitle] = useState("");
@@ -228,147 +337,7 @@ export default function Reports() {
 
   const currentCatalog = sourceCatalog[source];
   const displayName = activeDataset?.display_name ?? null;
-
-  const patchTab = useCallback((key: SourceKey, patch: Partial<TabState>) => {
-    setTabState(prev => ({ ...prev, [key]: { ...prev[key], ...patch } }));
-  }, []);
-
-  const loadAgents = useCallback(async (force = false) => {
-    if (!activeRegistryId) {
-      patchTab("agents", { loaded: true, loading: false, error: null });
-      return;
-    }
-    if (tabState.agents.loading || (tabState.agents.loaded && !force)) return;
-    patchTab("agents", { loading: true, error: null });
-    try {
-      const res = await reportsApi.getAgentIntelligence(activeRegistryId);
-      const records = (res.data?.records ?? []) as Record<string, unknown>[];
-      const mapped = mapReportRows("agents", records) as AgentLog[];
-      setAgentLogs(mapped);
-      const range = res.data?.dateRange as { start?: string; end?: string } | undefined;
-      const subtitle = range?.start && range?.end ? `${range.start} → ${range.end}` : "Last 7 days";
-      patchTab("agents", {
-        loaded: true,
-        loading: false,
-        meta: {
-          title: "Autonomous Agent Actions",
-          subtitle,
-          count: res.data?.total ?? mapped.length,
-        },
-      });
-    } catch (err) {
-      patchTab("agents", { loading: false, error: reportsApi.extractMessage(err) });
-    }
-  }, [activeRegistryId, patchTab, tabState.agents.loading, tabState.agents.loaded]);
-
-  const loadPerf = useCallback(async (force = false) => {
-    if (!activeRegistryId) {
-      patchTab("perf", { loaded: true, loading: false, error: null });
-      return;
-    }
-    if (tabState.perf.loading || (tabState.perf.loaded && !force)) return;
-    patchTab("perf", { loading: true, error: null });
-    try {
-      const res = await reportsApi.getAssetPerformance(activeRegistryId);
-      const records = (res.data?.records ?? []) as Record<string, unknown>[];
-      const mapped = mapReportRows("perf", records) as PerfRow[];
-      setPerformanceRows(mapped);
-      const summary = res.data?.summary as { avgOEE?: number } | undefined;
-      patchTab("perf", {
-        loaded: true,
-        loading: false,
-        meta: {
-          title: "Asset Performance Metrics",
-          subtitle: summary?.avgOEE != null ? `Avg OEE ${summary.avgOEE}%` : displayName ?? "Active dataset",
-          count: res.data?.total ?? mapped.length,
-        },
-      });
-    } catch (err) {
-      patchTab("perf", { loading: false, error: reportsApi.extractMessage(err) });
-    }
-  }, [activeRegistryId, displayName, patchTab, tabState.perf.loading, tabState.perf.loaded]);
-
-  const loadSensors = useCallback(async (force = false) => {
-    if (!activeRegistryId) {
-      patchTab("sensors", { loaded: true, loading: false, error: null });
-      return;
-    }
-    if (tabState.sensors.loading || (tabState.sensors.loaded && !force)) return;
-    patchTab("sensors", { loading: true, error: null });
-    try {
-      const res = await reportsApi.getSensorDiagnostics(activeRegistryId);
-      const records = (res.data?.records ?? []) as Record<string, unknown>[];
-      const mapped = mapReportRows("sensors", records) as SensorRow[];
-      setSensorRows(mapped);
-      const summary = res.data?.summary as { alerts?: number; watches?: number } | undefined;
-      const parts: string[] = [];
-      if (summary?.alerts) parts.push(`${summary.alerts} alerts`);
-      if (summary?.watches) parts.push(`${summary.watches} watch`);
-      patchTab("sensors", {
-        loaded: true,
-        loading: false,
-        meta: {
-          title: "Sensor Diagnostic Readings",
-          subtitle: parts.length ? parts.join(", ") : "Latest events",
-          count: res.data?.total ?? mapped.length,
-        },
-      });
-    } catch (err) {
-      patchTab("sensors", { loading: false, error: reportsApi.extractMessage(err) });
-    }
-  }, [activeRegistryId, patchTab, tabState.sensors.loading, tabState.sensors.loaded]);
-
-  const loadCustomReports = useCallback(async (force = false) => {
-    if (customLoading || (customLoaded && !force)) return;
-    setCustomLoading(true);
-    setCustomError(null);
-    try {
-      const list = await reportsApi.listCustomReports();
-      setGenerated(prev => {
-        const cached = new Map(prev.filter(r => r.rows.length).map(r => [r.id, r]));
-        return (list as Record<string, unknown>[]).map(item => ({
-          id: String(item.id),
-          title: String(item.title),
-          source: String(item.source),
-          prompt: String(item.prompt ?? ""),
-          recordCount: Number(item.recordCount ?? 0),
-          createdAt: String(item.createdAt ?? new Date().toISOString()),
-          rows: (cached.get(String(item.id))?.rows ?? (item.records as Record<string, unknown>[] | undefined) ?? []) as Record<string, unknown>[],
-          columns: cached.get(String(item.id))?.columns ?? selectedCols,
-        }));
-      });
-      setCustomLoaded(true);
-    } catch (err) {
-      setCustomError(reportsApi.extractMessage(err));
-    } finally {
-      setCustomLoading(false);
-    }
-  }, [customLoading, customLoaded, selectedCols]);
-
-  const prevRegistryRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (datasetLoading) return;
-    if (activeTab === "agents") void loadAgents();
-    else if (activeTab === "perf") void loadPerf();
-    else if (activeTab === "sensors") void loadSensors();
-    else if (activeTab === "custom") void loadCustomReports();
-  }, [activeTab, datasetLoading, activeRegistryId, loadAgents, loadPerf, loadSensors, loadCustomReports]);
-
-  useEffect(() => {
-    if (datasetLoading) return;
-    if (prevRegistryRef.current !== activeRegistryId) {
-      prevRegistryRef.current = activeRegistryId;
-      setTabState({
-        agents: { loaded: false, loading: false, error: null, meta: defaultTabMeta.agents },
-        perf: { loaded: false, loading: false, error: null, meta: defaultTabMeta.perf },
-        sensors: { loaded: false, loading: false, error: null, meta: defaultTabMeta.sensors },
-      });
-      setCustomLoaded(false);
-      if (activeTab === "agents" && activeRegistryId) void loadAgents(true);
-      if (activeTab === "perf" && activeRegistryId) void loadPerf(true);
-      if (activeTab === "sensors" && activeRegistryId) void loadSensors(true);
-    }
-  }, [activeRegistryId, datasetLoading, activeTab, loadAgents, loadPerf, loadSensors]);
+  void displayName; // consumed by tabState.perf.meta above
 
   const handleRefreshAll = async () => {
     if (!activeRegistryId) {
@@ -378,17 +347,10 @@ export default function Reports() {
     setRefreshing(true);
     try {
       await reportsApi.syncAnalytics(activeRegistryId, true);
-      setTabState({
-        agents: { loaded: false, loading: false, error: null, meta: defaultTabMeta.agents },
-        perf: { loaded: false, loading: false, error: null, meta: defaultTabMeta.perf },
-        sensors: { loaded: false, loading: false, error: null, meta: defaultTabMeta.sensors },
-      });
-      setCustomLoaded(false);
+      await queryClient.invalidateQueries({ queryKey: qk.reportsAgents(activeRegistryId) });
+      await queryClient.invalidateQueries({ queryKey: qk.reportsPerf(activeRegistryId) });
+      await queryClient.invalidateQueries({ queryKey: qk.reportsSensors(activeRegistryId) });
       toast.success("Analytics snapshot refreshed");
-      if (activeTab === "agents") await loadAgents(true);
-      else if (activeTab === "perf") await loadPerf(true);
-      else if (activeTab === "sensors") await loadSensors(true);
-      else if (activeTab === "custom") await loadCustomReports(true);
     } catch (err) {
       toast.error(reportsApi.extractMessage(err));
     } finally {
@@ -484,6 +446,7 @@ export default function Reports() {
     try {
       await reportsApi.deleteCustomReport(id);
       setGenerated(prev => prev.filter(r => r.id !== id));
+      void queryClient.invalidateQueries({ queryKey: qk.reportsCustom() });
       toast.success("Report deleted successfully");
     } catch (err) {
       toast.error(reportsApi.extractMessage(err));
@@ -516,12 +479,7 @@ export default function Reports() {
   const perfPreview = useMemo(() => perf.slice(0, ROW_PREVIEW_LIMIT), [perf]);
   const sensorsPreview = useMemo(() => sensors.slice(0, ROW_PREVIEW_LIMIT), [sensors]);
 
-  const renderTabLoader = (label: string) => (
-    <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
-      <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      <p className="text-sm">Loading {label}…</p>
-    </div>
-  );
+  const renderTabLoader = (label: string) => <TabPanelSkeleton label={label} />;
 
   const renderTabError = (message: string, onRetry: () => void) => (
     <Alert variant="destructive" className="rounded-xl">
@@ -575,7 +533,7 @@ export default function Reports() {
             variant="outline"
             size="default"
             className="rounded-xl gap-2 h-11"
-            disabled={refreshing || datasetLoading || !activeRegistryId}
+            disabled={refreshing || !activeRegistryId}
             onClick={() => void handleRefreshAll()}
           >
             {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -587,11 +545,7 @@ export default function Reports() {
         </div>
       </div>
 
-      {datasetLoading ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Resolving active dataset…
-        </div>
-      ) : datasetError ? (
+      {datasetError ? (
         <Alert variant="destructive" className="rounded-xl">
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Dataset scope error</AlertTitle>
@@ -613,7 +567,17 @@ export default function Reports() {
         </div>
       )}
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+      <Tabs
+        value={activeTab}
+        onValueChange={(tab) => {
+          setActiveTab(tab);
+          if (tab === "agents") setAgentsActivated(true);
+          if (tab === "perf") setPerfActivated(true);
+          if (tab === "sensors") setSensorsActivated(true);
+          if (tab === "custom") setCustomActivated(true);
+        }}
+        className="w-full"
+      >
         <TabsList className="grid grid-cols-4 w-full lg:w-auto h-12">
           {tabOrder.map((tabKey) => {
             if (tabKey === "agents") return (
@@ -654,7 +618,7 @@ export default function Reports() {
         {/* Agent Intelligence */}
         <TabsContent value="agents" className="mt-5 space-y-4">
           {tabState.agents.loading && renderTabLoader("agent intelligence")}
-          {tabState.agents.error && renderTabError(tabState.agents.error, () => void loadAgents(true))}
+          {tabState.agents.error && renderTabError(tabState.agents.error, () => queryClient.invalidateQueries({ queryKey: qk.reportsAgents(activeRegistryId) }))}
           {!tabState.agents.loading && !tabState.agents.error && (
           <>
           <div className="flex items-center justify-between bg-gradient-to-r from-primary/10 to-primary/5 rounded-xl p-4 border border-primary/20">
@@ -702,7 +666,7 @@ export default function Reports() {
 
         {/* Asset Performance */}
         <TabsContent value="perf" className="mt-5 space-y-4">
-          {!activeRegistryId && !datasetLoading ? renderDatasetRequired() : tabState.perf.loading ? renderTabLoader("asset performance") : tabState.perf.error ? renderTabError(tabState.perf.error, () => void loadPerf(true)) : (
+          {tabState.perf.loading ? renderTabLoader("asset performance") : tabState.perf.error ? renderTabError(tabState.perf.error, () => queryClient.invalidateQueries({ queryKey: qk.reportsPerf(activeRegistryId) })) : (
           <>
           <div className="flex items-center justify-between bg-gradient-to-r from-emerald-500/10 to-emerald-500/5 rounded-xl p-4 border border-emerald-500/20">
             <div className="flex items-center gap-3">
@@ -741,7 +705,7 @@ export default function Reports() {
 
         {/* Sensor Diagnostics */}
         <TabsContent value="sensors" className="mt-5 space-y-4">
-          {!activeRegistryId && !datasetLoading ? renderDatasetRequired() : tabState.sensors.loading ? renderTabLoader("sensor diagnostics") : tabState.sensors.error ? renderTabError(tabState.sensors.error, () => void loadSensors(true)) : (
+          {tabState.sensors.loading ? renderTabLoader("sensor diagnostics") : tabState.sensors.error ? renderTabError(tabState.sensors.error, () => queryClient.invalidateQueries({ queryKey: qk.reportsSensors(activeRegistryId) })) : (
           <>
           <div className="flex items-center justify-between bg-gradient-to-r from-blue-500/10 to-blue-500/5 rounded-xl p-4 border border-blue-500/20">
             <div className="flex items-center gap-3">
@@ -797,7 +761,7 @@ export default function Reports() {
         {/* Custom Reports */}
         <TabsContent value="custom" className="mt-5 space-y-4">
           {customLoading && renderTabLoader("custom reports")}
-          {customError && renderTabError(customError, () => void loadCustomReports(true))}
+          {customError && renderTabError(customError, () => queryClient.invalidateQueries({ queryKey: qk.reportsCustom() }))}
           {!customLoading && !customError && generated.length === 0 ? (
             <Card className="rounded-2xl border-dashed border-2 p-14 text-center bg-gradient-to-br from-primary/5 via-muted/30 to-blue-500/5 relative overflow-hidden">
               <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-br from-primary/10 to-transparent rounded-full blur-3xl" />

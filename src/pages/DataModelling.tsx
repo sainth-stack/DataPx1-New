@@ -34,6 +34,7 @@ import {
   type ModellingAiInsight,
 } from "@/lib/api/modellingAi";
 import { useAnalyticsScope, type AnalyticsScopeValue } from "@/hooks/useAnalyticsScope";
+import { useSidebarMachineScope } from "@/hooks/useSidebarMachineScope";
 import { useModellingAiHistory, type ModellingAiMessage, type ModellingAiHistoryEntry } from "@/hooks/useModellingAiHistory";
 import { PrescriptiveInsightBubble } from "@/components/modelling/PrescriptiveInsightBubble";
 import { PredictionInsightsPanel, parsePredictionInsights } from "@/components/modelling/PredictionInsightsPanel";
@@ -111,7 +112,8 @@ function insightToMessage(insight: ModellingAiInsight): ModellingAiMessage {
 // ─── KPI Tab ────────────────────────────────────────────────────────────────
 function KpiPanel({ scope, activated = true }: { scope: AnalyticsScopeValue; activated?: boolean }) {
   const { setGeneratedKpis, addExecutedKpi } = useModellingSession();
-  const [machineScope, setMachineScope] = useState("all");
+  const { kpiMachineKey } = useSidebarMachineScope();
+  const machineScope = kpiMachineKey;
   const [selected, setSelected] = useState<GeneratedKpi | null>(null);
   const [prompt, setPrompt] = useState(DEFAULT_KPI_PROMPT);
   const [kpis, setKpis] = useState<GeneratedKpi[]>([]);
@@ -286,28 +288,14 @@ function KpiPanel({ scope, activated = true }: { scope: AnalyticsScopeValue; act
         </div>
       )}
       <Card className="rounded-card p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-semibold text-center sm:text-left">KPI Generator</h2>
-            <p className="text-sm text-muted-foreground mt-1">
-              Dataset: <span className="font-semibold text-foreground">{scope.displayName ?? "—"}</span>
-            </p>
-          </div>
-          <Select
-            value={machineScope}
-            onValueChange={(v) => {
-              setMachineScope(v);
-              kpiCacheKey.current = null;
-            }}
-          >
-            <SelectTrigger className="w-full sm:w-[280px] rounded-button"><SelectValue placeholder="Machine scope" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Machines (Fleet)</SelectItem>
-              {scope.machines.map((m) => (
-                <SelectItem key={m.twin_id} value={m.twin_id}>{machineLabel(m)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div>
+          <h2 className="text-2xl font-semibold text-center sm:text-left">KPI Generator</h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            Dataset: <span className="font-semibold text-foreground">{scope.displayName ?? "—"}</span>
+          </p>
+          <p className="text-xs text-muted-foreground mt-1">
+            Fleet / machine scope: use Intelligence scope in the left sidebar.
+          </p>
         </div>
         <div className="flex gap-2 max-w-2xl mx-auto w-full">
           <Input
@@ -377,7 +365,12 @@ function KpiPanel({ scope, activated = true }: { scope: AnalyticsScopeValue; act
 // ─── Modelling Tab ──────────────────────────────────────────────────────────
 function ModellingPanel({ scope, activated }: { scope: AnalyticsScopeValue; activated: boolean }) {
   const { setForecast, setOutliers, setPrediction } = useModellingSession();
-  const [machineId, setMachineId] = useState("");
+  const { machineTwinId } = useSidebarMachineScope();
+  const machineId =
+    machineTwinId === "all"
+      ? scope.machines[0]?.twin_id ?? ""
+      : machineTwinId;
+  const activeMachineLabel = scope.machines.find((m) => m.twin_id === machineId);
   const [features, setFeatures] = useState<string[]>([]);
   const [featuresLoading, setFeaturesLoading] = useState(false);
   const [featuresReady, setFeaturesReady] = useState(false);
@@ -408,10 +401,17 @@ function ModellingPanel({ scope, activated }: { scope: AnalyticsScopeValue; acti
   const [outlierReport, setOutlierReport] = useState<OutlierReport | null>(null);
 
   useEffect(() => {
-    if (scope.machines.length && !machineId) {
-      setMachineId(scope.machines[0].twin_id);
-    }
-  }, [scope.machines, machineId]);
+    featuresCacheKey.current = null;
+    setPredictionRun(false);
+    setForecastRun(false);
+    setOutlierRun(false);
+    setPredictionResult(null);
+    setForecastPoints([]);
+    setForecastIpr(null);
+    setForecastTrendInterpretation(null);
+    setForecastChartMeta(null);
+    setOutlierReport(null);
+  }, [machineTwinId]);
 
   const loadFeatures = useCallback(async (silent = false) => {
     const mlScope = scope.mlScope(machineId);
@@ -593,32 +593,13 @@ function ModellingPanel({ scope, activated }: { scope: AnalyticsScopeValue; acti
             </span>
           )}
         </p>
-        <div>
-          <Label className="text-xs">Machine (required for ML)</Label>
-          <Select
-            value={machineId}
-            onValueChange={(v) => {
-              setMachineId(v);
-              featuresCacheKey.current = null;
-              setPredictionRun(false);
-              setForecastRun(false);
-              setOutlierRun(false);
-              setPredictionResult(null);
-              setForecastPoints([]);
-              setForecastIpr(null);
-              setForecastTrendInterpretation(null);
-              setForecastChartMeta(null);
-              setOutlierReport(null);
-            }}
-          >
-            <SelectTrigger className="mt-1.5 w-full sm:max-w-md rounded-button"><SelectValue placeholder="Select machine" /></SelectTrigger>
-            <SelectContent>
-              {scope.machines.map((m) => (
-                <SelectItem key={m.twin_id} value={m.twin_id}>{machineLabel(m)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <p className="text-xs text-muted-foreground">
+          ML machine:{" "}
+          <span className="font-semibold text-foreground">
+            {activeMachineLabel ? machineLabel(activeMachineLabel) : machineId || "—"}
+          </span>
+          . Change fleet or machine in the left sidebar (Intelligence scope).
+        </p>
         {featuresLoading ? (
           <Badge variant="outline" className="text-xs gap-1.5"><Loader2 className="h-3 w-3 animate-spin" />Loading options…</Badge>
         ) : featuresReady ? (
@@ -1086,7 +1067,8 @@ function AiPanel({ scope, activated = true }: { scope: AnalyticsScopeValue; acti
   const historyUserId = user?.backendUserId != null ? String(user.backendUserId) : user?.userId;
   const { entries: historyEntries, saveConversation } = useModellingAiHistory(historyUserId, scope.registryId);
 
-  const [machineScope, setMachineScope] = useState("all");
+  const { kpiMachineKey } = useSidebarMachineScope();
+  const machineScope = kpiMachineKey;
   const [aiContext, setAiContext] = useState<ModellingAiContext | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
   const [messages, setMessages] = useState<ModellingAiMessage[]>([]);
@@ -1350,18 +1332,9 @@ function AiPanel({ scope, activated = true }: { scope: AnalyticsScopeValue; acti
           )}
         </div>
 
-        <div>
-          <p className="mb-2 text-xs font-medium text-muted-foreground">Machine Scope</p>
-          <Select value={machineScope} onValueChange={setMachineScope} disabled={scope.loading}>
-            <SelectTrigger className="rounded-input"><SelectValue placeholder="Machine scope" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Machines (Fleet)</SelectItem>
-              {scope.machines.map((m) => (
-                <SelectItem key={m.twin_id} value={m.twin_id}>{machineLabel(m)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <p className="text-xs text-muted-foreground">
+          Fleet / machine scope follows Intelligence scope in the left sidebar.
+        </p>
 
         <div>
           <p className="mb-2 text-xs font-medium text-muted-foreground">Dataset</p>

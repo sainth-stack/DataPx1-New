@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDataset } from "@/contexts/DatasetContext";
 import { vectorApi } from "@/lib/api/vector";
-import type { RegistryScope } from "@/lib/api/scope";
 import { VectorDatasetMultiSelect } from "@/components/vector/VectorDatasetMultiSelect";
 import {
   buildVectorRegistryScope,
@@ -40,6 +40,9 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
   ResponsiveContainer, Area, AreaChart, BarChart, Bar, Legend,
 } from "recharts";
+import { DatasetScopeGate } from "@/components/dataset/DatasetScopeGate";
+import { TabPanelSkeleton, VectorAIPageSkeleton } from "@/components/dataset/PageLoadingSkeleton";
+import { qk } from "@/lib/queryKeys";
 
 type Severity = Alert["severity"];
 type AgentStatus = Agent["status"];
@@ -198,8 +201,20 @@ function NotifPill({
 // MAIN PAGE
 // ============================================================================
 export default function VectorAI() {
+  return (
+    <DatasetScopeGate
+      feature="Vector Agents"
+      skeleton={<VectorAIPageSkeleton />}
+      readyWhen={(s) => s.workspaceDatasets.length > 0}
+    >
+      <VectorAIBody />
+    </DatasetScopeGate>
+  );
+}
+
+function VectorAIBody() {
   const { user } = useAuth();
-  const { workspaceDatasets, activeRegistryId, loading: datasetLoading } = useDataset();
+  const { workspaceDatasets, activeRegistryId } = useDataset();
   const historyUserId = user?.userId;
 
   const workspaceOptions = useMemo(
@@ -207,34 +222,22 @@ export default function VectorAI() {
     [workspaceDatasets],
   );
 
+  const queryClient = useQueryClient();
+
   const [selectedRegistryIds, setSelectedRegistryIds] = useState<number[]>([]);
   const [selectionReady, setSelectionReady] = useState(false);
-  const [datasetScope, setDatasetScope] = useState<VectorDatasetScope>("single");
-
-  const [pageLoading, setPageLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [pageError, setPageError] = useState<string | null>(null);
-  const [tabError, setTabError] = useState<string | null>(null);
-  const [datasetLabel, setDatasetLabel] = useState("");
-
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [anomalies, setAnomalies] = useState<Anomaly[]>([]);
-  const [triggers, setTriggers] = useState<Trigger[]>([]);
-  const [anomalies24h, setAnomalies24h] = useState(0);
-  const [headerKpis, setHeaderKpis] = useState<HeaderKpis | null>(null);
-  const [agentSummary, setAgentSummary] = useState<AgentSummary | null>(null);
-  const [triggerHeaderKpis, setTriggerHeaderKpis] = useState<TriggerHeaderKpis | null>(null);
-  const [perfPoints, setPerfPoints] = useState<{ label: string; detected: number; resolved: number; auto: number }[]>([]);
-  const [perfUplift, setPerfUplift] = useState<{ metric: string; value: string; delta: string; positive: boolean }[]>([]);
-  const [domainBreakdown, setDomainBreakdown] = useState<DomainRow[]>([]);
 
   const [activeTab, setActiveTab] = useState<VectorTab>("agents");
-  const [loadedTabs, setLoadedTabs] = useState<Set<VectorTab>>(new Set());
-  const [tabLoading, setTabLoading] = useState<VectorTab | null>(null);
+  // Activation flags — lazy: only load a tab when user visits it
+  const [agentsActivated, setAgentsActivated] = useState(true); // agents is the default
+  const [anomaliesActivated, setAnomaliesActivated] = useState(false);
+  const [alertsActivated, setAlertsActivated] = useState(false);
+  const [triggersActivated, setTriggersActivated] = useState(false);
+  const [perfActivated, setPerfActivated] = useState(false);
 
   const [interval, setInterval] = useState<Interval>("hourly");
   const [pulse, setPulse] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     document.title = "Vector Agents | Datapx1";
@@ -248,123 +251,123 @@ export default function VectorAI() {
   const [selectedKpi, setSelectedKpi] = useState<string | null>(null);
   const [showKpiDialog, setShowKpiDialog] = useState(false);
 
-  const scopeParams = useCallback(
-    (refresh = false): RegistryScope =>
-      buildVectorRegistryScope(selectedRegistryIds, workspaceOptions.length, refresh),
-    [selectedRegistryIds, workspaceOptions.length],
-  );
+  const enabled = selectionReady && selectedRegistryIds.length > 0;
 
+  // ── React Query per tab ───────────────────────────────────────────────────
+  const { data: agentsRes, isLoading: agentsLoading, error: agentsErr } = useQuery({
+    queryKey: qk.vectorTab("agents", selectedRegistryIds),
+    queryFn: async () => {
+      const scope = buildVectorRegistryScope(selectedRegistryIds, workspaceOptions.length);
+      return vectorApi.listAgents(scope) as Promise<Record<string, unknown>>;
+    },
+    enabled: enabled && agentsActivated,
+    staleTime: 3 * 60 * 1000,
+  });
+
+  const { data: anomaliesRes, isLoading: anomaliesLoading, error: anomaliesErr } = useQuery({
+    queryKey: qk.vectorTab("anomalies", selectedRegistryIds),
+    queryFn: async () => {
+      const scope = buildVectorRegistryScope(selectedRegistryIds, workspaceOptions.length);
+      return vectorApi.getAnomalies({ ...scope, limit: 50 }) as Promise<Record<string, unknown>>;
+    },
+    enabled: enabled && anomaliesActivated,
+    staleTime: 3 * 60 * 1000,
+  });
+
+  const { data: alertsRes, isLoading: alertsLoading, error: alertsErr } = useQuery({
+    queryKey: qk.vectorTab("alerts", selectedRegistryIds),
+    queryFn: async () => {
+      const scope = buildVectorRegistryScope(selectedRegistryIds, workspaceOptions.length);
+      return vectorApi.getAlerts({ ...scope, limit: 50 }) as Promise<Record<string, unknown>>;
+    },
+    enabled: enabled && alertsActivated,
+    staleTime: 3 * 60 * 1000,
+  });
+
+  const { data: triggersRes, isLoading: triggersLoading, error: triggersErr } = useQuery({
+    queryKey: qk.vectorTab("triggers", selectedRegistryIds),
+    queryFn: async () => {
+      const scope = buildVectorRegistryScope(selectedRegistryIds, workspaceOptions.length);
+      return vectorApi.listTriggers(scope) as Promise<Record<string, unknown>>;
+    },
+    enabled: enabled && triggersActivated,
+    staleTime: 3 * 60 * 1000,
+  });
+
+  // Performance depends on interval so include it in the key
+  const { data: perfRes, isLoading: perfLoading, error: perfErr } = useQuery({
+    queryKey: [...qk.vectorTab("performance", selectedRegistryIds), interval],
+    queryFn: async () => {
+      const scope = buildVectorRegistryScope(selectedRegistryIds, workspaceOptions.length);
+      return vectorApi.getPerformance({ ...scope, interval }) as Promise<Record<string, unknown>>;
+    },
+    enabled: enabled && perfActivated,
+    staleTime: 3 * 60 * 1000,
+  });
+
+  // ── Derived data from query results ──────────────────────────────────────
+  const agents = useMemo(() => ((agentsRes?.agents as Record<string, unknown>[]) ?? []).map(mapAgent), [agentsRes]);
+  const agentSummary = useMemo(() => (agentsRes?.summary as AgentSummary) ?? null, [agentsRes]);
+
+  const anomalies = useMemo(() => ((anomaliesRes?.anomalies as Record<string, unknown>[]) ?? []).map(mapAnomaly), [anomaliesRes]);
+  const anomalies24h = useMemo(() => (anomaliesRes?.summary as { last24h?: number } | undefined)?.last24h ?? 0, [anomaliesRes]);
+
+  const alerts = useMemo(() => ((alertsRes?.alerts as Record<string, unknown>[]) ?? []).map(mapAlert), [alertsRes]);
+  const headerKpis = useMemo(() => (alertsRes?.headerKpis as HeaderKpis) ?? null, [alertsRes]);
+
+  const triggers = useMemo(() => ((triggersRes?.triggers as Record<string, unknown>[]) ?? []).map(mapTrigger), [triggersRes]);
+  const triggerHeaderKpis = useMemo(() => (triggersRes?.headerKpis as TriggerHeaderKpis) ?? null, [triggersRes]);
+
+  const perfMapped = useMemo(() => perfRes ? mapPerformance(perfRes) : null, [perfRes]);
+  const perfPoints = useMemo(() => perfMapped?.points ?? [], [perfMapped]);
+  const perfUplift = useMemo(() => perfMapped?.uplift ?? [], [perfMapped]);
+  const domainBreakdown = useMemo(() => perfMapped?.domainBreakdown ?? [], [perfMapped]);
+
+  // datasetScope derived from active res
+  const activeRes = activeTab === "agents" ? agentsRes : activeTab === "anomalies" ? anomaliesRes : activeTab === "alerts" ? alertsRes : activeTab === "triggers" ? triggersRes : perfRes;
+  const datasetScope = useMemo(() => activeRes ? parseVectorDatasetScope(activeRes.datasetScope) : ("single" as VectorDatasetScope), [activeRes]);
+  const datasetLabel = useMemo(() => {
+    const name = activeRes?.display_name;
+    return name != null && String(name).trim() ? String(name) : "";
+  }, [activeRes]);
   const isMultiDataset = datasetScope !== "single";
 
-  const applyResponseMeta = useCallback((res: Record<string, unknown>) => {
-    setDatasetScope(parseVectorDatasetScope(res.datasetScope));
-    const name = res.display_name;
-    if (name != null && String(name).trim()) {
-      setDatasetLabel(String(name));
-    }
-  }, []);
+  // Error / loading for active tab
+  const tabError = activeTab === "agents" ? (agentsErr ? getErrorMessage(agentsErr) : null)
+    : activeTab === "anomalies" ? (anomaliesErr ? getErrorMessage(anomaliesErr) : null)
+    : activeTab === "alerts" ? (alertsErr ? getErrorMessage(alertsErr) : null)
+    : activeTab === "triggers" ? (triggersErr ? getErrorMessage(triggersErr) : null)
+    : perfErr ? getErrorMessage(perfErr) : null;
+  const tabLoading: VectorTab | null = agentsLoading && agentsActivated ? "agents"
+    : anomaliesLoading && anomaliesActivated ? "anomalies"
+    : alertsLoading && alertsActivated ? "alerts"
+    : triggersLoading && triggersActivated ? "triggers"
+    : perfLoading && perfActivated ? "performance"
+    : null;
+  const pageLoading = tabLoading === "agents" && !agentsRes;
+  const pageError: string | null = !workspaceOptions.length ? "No datasets in workspace. Select datasets in Data Ingestion first." : null;
 
-  const resolveRowRegistryId = useCallback(
-    (rowRegistryId?: number) =>
-      rowRegistryId ?? (selectedRegistryIds.length === 1 ? selectedRegistryIds[0] : undefined),
-    [selectedRegistryIds],
-  );
+  // loadedTabs — derived from which queries have data
+  const loadedTabs = useMemo(() => {
+    const s = new Set<VectorTab>();
+    if (agentsRes) s.add("agents");
+    if (anomaliesRes) s.add("anomalies");
+    if (alertsRes) s.add("alerts");
+    if (triggersRes) s.add("triggers");
+    if (perfRes) s.add("performance");
+    return s;
+  }, [agentsRes, anomaliesRes, alertsRes, triggersRes, perfRes]);
+
+  const resolveRowRegistryId = (rowRegistryId?: number) =>
+    rowRegistryId ?? (selectedRegistryIds.length === 1 ? selectedRegistryIds[0] : undefined);
 
   const rowKey = (registryId: number | undefined, id: string) =>
     `${registryId ?? "na"}-${id}`;
 
-  const loadTabData = useCallback(
-    async (tab: VectorTab, scope: RegistryScope, refresh = false) => {
-      setTabLoading(tab);
-      setTabError(null);
-      try {
-        const params = { ...scope, refresh };
-        switch (tab) {
-          case "agents": {
-            const res = (await vectorApi.listAgents(params)) as Record<string, unknown>;
-            setAgents(((res.agents as Record<string, unknown>[]) ?? []).map(mapAgent));
-            setAgentSummary((res.summary as AgentSummary) ?? null);
-            applyResponseMeta(res);
-            break;
-          }
-          case "anomalies": {
-            const res = (await vectorApi.getAnomalies({ ...params, limit: 50 })) as Record<string, unknown>;
-            setAnomalies(((res.anomalies as Record<string, unknown>[]) ?? []).map(mapAnomaly));
-            const summary = res.summary as { last24h?: number } | undefined;
-            setAnomalies24h(summary?.last24h ?? 0);
-            applyResponseMeta(res);
-            break;
-          }
-          case "alerts": {
-            const res = (await vectorApi.getAlerts({ ...params, limit: 50 })) as Record<string, unknown>;
-            setAlerts(((res.alerts as Record<string, unknown>[]) ?? []).map(mapAlert));
-            setHeaderKpis((res.headerKpis as HeaderKpis) ?? null);
-            applyResponseMeta(res);
-            break;
-          }
-          case "triggers": {
-            const res = (await vectorApi.listTriggers(params)) as Record<string, unknown>;
-            setTriggers(((res.triggers as Record<string, unknown>[]) ?? []).map(mapTrigger));
-            const hk = res.headerKpis as TriggerHeaderKpis | undefined;
-            setTriggerHeaderKpis(hk ?? null);
-            applyResponseMeta(res);
-            break;
-          }
-          case "performance": {
-            const res = (await vectorApi.getPerformance({ ...params, interval })) as Record<string, unknown>;
-            const perf = mapPerformance(res);
-            setPerfPoints(perf.points);
-            setPerfUplift(perf.uplift);
-            setDomainBreakdown(perf.domainBreakdown);
-            applyResponseMeta(res);
-            break;
-          }
-        }
-        setLoadedTabs((prev) => new Set(prev).add(tab));
-      } catch (err) {
-        setTabError(getErrorMessage(err));
-      } finally {
-        setTabLoading(null);
-      }
-    },
-    [applyResponseMeta, interval],
-  );
-
-  const reloadVectorData = useCallback(
-    async (tab: VectorTab, refresh = false) => {
-      if (!selectedRegistryIds.length) return;
-      const scope = buildVectorRegistryScope(selectedRegistryIds, workspaceOptions.length, refresh);
-      await loadTabData(tab, scope, refresh);
-    },
-    [selectedRegistryIds, workspaceOptions.length, loadTabData],
-  );
-
-  const initPage = useCallback(
-    async (tab: VectorTab = "agents", silent = false) => {
-      if (!selectedRegistryIds.length) return;
-      if (!silent) setPageLoading(true);
-      setPageError(null);
-      setLoadedTabs(new Set());
-      const scope = buildVectorRegistryScope(selectedRegistryIds, workspaceOptions.length);
-      try {
-        await loadTabData(tab, scope, false);
-      } catch (err) {
-        setPageError(getErrorMessage(err));
-      } finally {
-        if (!silent) setPageLoading(false);
-      }
-    },
-    [selectedRegistryIds, workspaceOptions.length, loadTabData],
-  );
-
-  const hasLoadedOnceRef = useRef(false);
-
+  // ── Selection init ────────────────────────────────────────────────────────
   useEffect(() => {
-    if (datasetLoading) return;
     if (!workspaceOptions.length) {
       setSelectionReady(false);
-      setPageLoading(false);
-      setPageError("No datasets in workspace. Select datasets in Data Ingestion first.");
       return;
     }
     const stored = readStoredRegistrySelection(historyUserId);
@@ -381,46 +384,39 @@ export default function VectorAI() {
     }
     setSelectedRegistryIds(ids);
     setSelectionReady(true);
-  }, [datasetLoading, workspaceOptions, historyUserId, activeRegistryId]);
-
-  useEffect(() => {
-    if (!selectionReady || !selectedRegistryIds.length) return;
-    const silent = hasLoadedOnceRef.current;
-    hasLoadedOnceRef.current = true;
-    void initPage(activeTab, silent);
-  }, [selectionReady, selectedRegistryIds, initPage]);
+  }, [workspaceOptions, historyUserId, activeRegistryId]);
 
   const handleSelectionChange = (ids: number[]) => {
     if (!ids.length) return;
     setSelectedRegistryIds(ids);
     writeStoredRegistrySelection(historyUserId, ids);
-    setLoadedTabs(new Set());
+    // React Query auto-refetches because key changes (new registryIds)
   };
 
   const handleTabChange = (tab: string) => {
     const t = tab as VectorTab;
     setActiveTab(t);
-    if (selectedRegistryIds.length && !loadedTabs.has(t)) {
-      void reloadVectorData(t, false);
-    }
+    // Activate lazy query on first visit
+    if (t === "agents") setAgentsActivated(true);
+    else if (t === "anomalies") setAnomaliesActivated(true);
+    else if (t === "alerts") setAlertsActivated(true);
+    else if (t === "triggers") setTriggersActivated(true);
+    else if (t === "performance") setPerfActivated(true);
   };
-
-  useEffect(() => {
-    if (selectedRegistryIds.length && loadedTabs.has("performance") && activeTab === "performance") {
-      void reloadVectorData("performance", false);
-    }
-  }, [interval]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setPulse((p) => (p + 1) % 60), 1000);
     return () => window.clearInterval(timer);
   }, []);
 
+  const invalidateTab = (tab: VectorTab) =>
+    queryClient.invalidateQueries({ queryKey: qk.vectorTab(tab, selectedRegistryIds) });
+
   const handleRefresh = async () => {
     if (!selectedRegistryIds.length) return;
     setRefreshing(true);
     try {
-      await reloadVectorData(activeTab, true);
+      await invalidateTab(activeTab);
       toast.success("Vector Agents data refreshed");
     } finally {
       setRefreshing(false);
@@ -430,11 +426,10 @@ export default function VectorAI() {
   const toggleAgent = async (agent: Agent) => {
     const nextStatus = agent.status === "active" ? "paused" : "active";
     try {
-      setTabError(null);
       await vectorApi.toggleAgentStatus(agent.id, nextStatus);
-      await reloadVectorData("agents", false);
+      void invalidateTab("agents");
     } catch (err) {
-      setTabError(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   };
 
@@ -442,11 +437,10 @@ export default function VectorAI() {
     const registryId = resolveRowRegistryId(trigger.registryId);
     if (registryId == null) return;
     try {
-      setTabError(null);
       await vectorApi.toggleTrigger(registryId, trigger.id, !trigger.enabled);
-      await reloadVectorData("triggers", false);
+      void invalidateTab("triggers");
     } catch (err) {
-      setTabError(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   };
 
@@ -455,14 +449,13 @@ export default function VectorAI() {
     if (registryId == null) return;
     if (alert.acknowledgeable === false && alert.status !== "open") return;
     try {
-      setTabError(null);
       await vectorApi.acknowledgeAlert(registryId, alert.id, {
         acknowledgedBy: user?.userId ?? user?.backendUserId ?? user?.email ?? "dashboard-user",
         note: "Acknowledged from Vector Agents dashboard",
       });
-      await reloadVectorData("alerts", false);
+      void invalidateTab("alerts");
     } catch (err) {
-      setTabError(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   };
 
@@ -549,15 +542,8 @@ export default function VectorAI() {
     [perfPoints, perfUplift],
   );
 
-  if (pageLoading || datasetLoading) {
-    return (
-      <div className="flex items-center justify-center h-[60vh]">
-        <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4 text-accent" />
-          <p className="text-sm text-muted-foreground">Loading Vector Agents...</p>
-        </div>
-      </div>
-    );
+  if (!selectionReady || pageLoading) {
+    return <VectorAIPageSkeleton />;
   }
 
   if (pageError) {
@@ -672,9 +658,7 @@ export default function VectorAI() {
         {/* ================= AGENTS ================= */}
         <TabsContent value="agents" className="mt-4 space-y-4">
           {tabLoading === "agents" && !loadedTabs.has("agents") ? (
-            <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
-              <Loader2 className="h-5 w-5 animate-spin" /> Loading agents…
-            </div>
+            <TabPanelSkeleton label="agents" />
           ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {agents.map((agent) => {
@@ -737,9 +721,7 @@ export default function VectorAI() {
         {/* ================= ANOMALIES ================= */}
         <TabsContent value="anomalies" className="mt-4 space-y-4">
           {tabLoading === "anomalies" && !loadedTabs.has("anomalies") ? (
-            <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
-              <Loader2 className="h-5 w-5 animate-spin" /> Loading anomalies…
-            </div>
+            <TabPanelSkeleton label="anomalies" />
           ) : (
           <>
           <Card className="p-4 rounded-card">
@@ -764,9 +746,7 @@ export default function VectorAI() {
         {/* ================= ALERTS ================= */}
         <TabsContent value="alerts" className="mt-4 space-y-4">
           {tabLoading === "alerts" && !loadedTabs.has("alerts") ? (
-            <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
-              <Loader2 className="h-5 w-5 animate-spin" /> Loading alerts…
-            </div>
+            <TabPanelSkeleton label="alerts" />
           ) : (
           <>
           <Card className="p-4 rounded-card">
@@ -860,9 +840,7 @@ export default function VectorAI() {
         {/* ================= TRIGGERS / CLOSED-LOOP ================= */}
         <TabsContent value="triggers" className="mt-4 space-y-4">
           {tabLoading === "triggers" && !loadedTabs.has("triggers") ? (
-            <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
-              <Loader2 className="h-5 w-5 animate-spin" /> Loading triggers…
-            </div>
+            <TabPanelSkeleton label="triggers" />
           ) : (
           <>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -996,9 +974,7 @@ export default function VectorAI() {
         {/* ================= PERFORMANCE TRACKING ================= */}
         <TabsContent value="performance" className="mt-4 space-y-4">
           {tabLoading === "performance" && !loadedTabs.has("performance") ? (
-            <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
-              <Loader2 className="h-5 w-5 animate-spin" /> Loading performance…
-            </div>
+            <TabPanelSkeleton label="performance" />
           ) : (
           <>
           <Card className="p-4 rounded-card">

@@ -4,9 +4,6 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
 import { DataTable, type ColumnDef } from "@/components/DataTable";
 import {
   Cpu, Cog, Search, Activity, Thermometer, Gauge, Wrench, AlertTriangle, Zap, Clock, Info, Loader2,
@@ -15,17 +12,21 @@ import {
   AreaChart, Area, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
 } from "recharts";
 import { Tooltip as UITooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { useMachineScope } from "@/contexts/MachineScopeContext";
+import { useOemIntelligence } from "@/contexts/OemIntelligenceContext";
+import { resolveRosterMachineId } from "@/hooks/useSidebarMachineScope";
 import { useDataset } from "@/contexts/DatasetContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { ChartInfo } from "@/components/ChartInfo";
 import { DashboardIprPanel } from "@/components/dashboard/DashboardIprPanel";
 import { DashboardPlotCard } from "@/components/dashboard/DashboardPlotCard";
 import { CorrelationHeatmapCard, correlationPlotFromApi } from "@/components/dashboard/CorrelationHeatmapCard";
-import { digitalTwinApi } from "@/lib/api/digitalTwin";
 import { dashboardApi } from "@/lib/api/dashboard";
+import { useMachineCatalog } from "@/contexts/MachineCatalogContext";
+import { qk } from "@/lib/queryKeys";
 import type { DashboardIpr, DashboardPlot } from "@/lib/dashboardIpr";
 import { normalizeDashboardIpr } from "@/lib/dashboardIpr";
+import { DatasetScopeGate } from "@/components/dataset/DatasetScopeGate";
+import { DashboardPageSkeleton } from "@/components/dataset/PageLoadingSkeleton";
 import {
   getRiskLevel,
   getRiskExplanation,
@@ -458,7 +459,7 @@ function FleetView({
               header: "",
               align: "right",
               render: (_v, m) => (
-                <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); onSelect((m as FleetRosterItem).machine_id); }}>
+                <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); onSelect((m as FleetRosterItem).display_id); }}>
                   Inspect →
                 </Button>
               ),
@@ -466,7 +467,7 @@ function FleetView({
           ] as ColumnDef<FleetRosterItem>[]}
           rows={filtered}
           getRowKey={(m) => m.machine_id}
-          onRowClick={(m) => onSelect(m.machine_id)}
+          onRowClick={(m) => onSelect(m.display_id)}
           emptyMessage="No machines in fleet."
         />
       </Card>
@@ -777,52 +778,69 @@ function SingleMachineView({
 }
 
 export default function Dashboard() {
-  const { scope, setScope, selectedMachineId, setSelectedMachineId } = useMachineScope();
+  return (
+    <DatasetScopeGate feature="Dashboard" skeleton={<DashboardPageSkeleton />}>
+      <DashboardBody />
+    </DatasetScopeGate>
+  );
+}
+
+function DashboardBody() {
+  const { scope, mid, setScope, setMid } = useOemIntelligence();
+  const isFleetScope = scope === "fleet";
+  const isMachineScope = scope === "machine";
   const { activeRegistryId, loading: datasetLoading } = useDataset();
   const { user } = useAuth();
   const userRole = Array.isArray(user?.role) ? user.role[0] : (user?.role ?? undefined);
 
-  // ── Fleet list (cached 10 min) ─────────────────────────────────────────────
+  // ── Fleet list (shared with MachineCatalogContext — same React Query key) ──
+  const { catalog: machineCatalog, loading: catalogLoading } = useMachineCatalog();
+
   const {
-    data: fleetsRes,
+    data: fleetMeta,
     isLoading: fleetsLoading,
     error: fleetsQueryError,
   } = useQuery({
-    queryKey: ["fleets"],
-    queryFn: () => digitalTwinApi.listFleets(),
+    queryKey: qk.fleetsByRegistry(activeRegistryId),
+    // This key is already populated by MachineCatalogContext — queryFn is only
+    // called if the cache misses, which won't happen if catalog loaded first.
+    queryFn: async () => {
+      const res = await (await import("@/lib/api/digitalTwin")).digitalTwinApi.listFleets({
+        registry_id: activeRegistryId!,
+      });
+      return res.fleets ?? [];
+    },
+    enabled: !datasetLoading && activeRegistryId != null,
     staleTime: 10 * 60 * 1000,
     gcTime: 20 * 60 * 1000,
-    enabled: !datasetLoading && activeRegistryId != null,
   });
 
   const fleet = useMemo(() => {
-    if (!fleetsRes?.fleets?.length) return null;
+    const fleets = fleetMeta ?? [];
+    if (!fleets.length) return null;
     return (
-      fleetsRes.fleets.find((f) => Number(f.registry_id) === activeRegistryId) ??
-      fleetsRes.fleets[0]
+      fleets.find((f) => Number(f.registry_id) === activeRegistryId) ?? fleets[0]
     );
-  }, [fleetsRes, activeRegistryId]);
+  }, [fleetMeta, activeRegistryId]);
 
   // ── Fleet dashboard (cached 5 min per fleet+registry+scope+role) ──────────
-  const fleetView = scope === "fleet" ? "correlation" : "machine";
+  const fleetView = isFleetScope ? "correlation" : "machine";
   const {
     data: fleetData,
     isLoading: fleetLoading,
     error: fleetQueryError,
   } = useQuery({
-    queryKey: ["fleet-dashboard", fleet?.fleet_id, activeRegistryId, fleetView, userRole],
+    queryKey: qk.fleetDashboard(fleet?.fleet_id, activeRegistryId, fleetView, userRole),
     queryFn: async () => {
       const res = await dashboardApi.getFleetDashboard({
         fleet_id: fleet!.fleet_id,
         registry_id: fleet!.registry_id ?? activeRegistryId!,
         view: fleetView,
-        use_gpt_ipr: true,
+        // Heuristic IPR first (~7s); GPT IPR can take 60s+ on cold cache.
+        use_gpt_ipr: false,
         user_role: userRole,
       });
       const data = res as FleetDashboardData;
-      if (!selectedMachineId && data.roster?.length > 0) {
-        setSelectedMachineId(data.roster[0].machine_id);
-      }
       return data;
     },
     staleTime: 5 * 60 * 1000,
@@ -831,10 +849,22 @@ export default function Dashboard() {
     enabled: !datasetLoading && fleet != null && activeRegistryId != null,
   });
 
+  const selectedMachineId = useMemo(() => {
+    if (!fleetData?.roster?.length) return mid;
+    if (isMachineScope) return resolveRosterMachineId(mid, fleetData.roster);
+    return fleetData.roster[0].machine_id;
+  }, [fleetData, mid, isMachineScope]);
+
   // ── Machine dashboard (cached 5 min per twin+registry+role) ───────────────
   const rosterItem = useMemo(
-    () => fleetData?.roster?.find((m) => m.machine_id === selectedMachineId),
-    [fleetData, selectedMachineId],
+    () =>
+      fleetData?.roster?.find(
+        (m) =>
+          m.machine_id === selectedMachineId ||
+          m.display_id === mid ||
+          m.twin_id === mid,
+      ),
+    [fleetData, selectedMachineId, mid],
   );
 
   const {
@@ -842,41 +872,38 @@ export default function Dashboard() {
     isLoading: machineLoading,
     error: machineQueryError,
   } = useQuery({
-    queryKey: ["machine-dashboard", rosterItem?.twin_id, activeRegistryId, fleet?.fleet_id, userRole],
+    queryKey: qk.machineDashboard(rosterItem?.twin_id, activeRegistryId, fleet?.fleet_id, userRole),
     queryFn: () =>
       dashboardApi.getMachineDashboard({
         twin_id: rosterItem!.twin_id,
         registry_id: fleet!.registry_id ?? activeRegistryId!,
         fleet_id: fleet!.fleet_id,
-        use_gpt_ipr: true,
+        use_gpt_ipr: false,
         user_role: userRole,
       }) as Promise<MachineDashboardData>,
     staleTime: 5 * 60 * 1000,
     gcTime: 15 * 60 * 1000,
     placeholderData: keepPreviousData,
-    enabled: scope === "single" && rosterItem != null && fleet != null && activeRegistryId != null,
+    enabled: isMachineScope && rosterItem != null && fleet != null && activeRegistryId != null,
   });
 
-  const loading = datasetLoading || fleetsLoading || (fleetLoading && !fleetData) || (scope === "single" && machineLoading && !fleetData && !machineData);
+  const loading =
+    catalogLoading ||
+    fleetsLoading ||
+    (fleetLoading && !fleetData) ||
+    (isMachineScope && machineLoading && !fleetData && !machineData);
 
   const error = useMemo(() => {
     if (!datasetLoading && activeRegistryId == null) return "No active dataset. Select a dataset in Data Ingestion first.";
     if (fleetsQueryError) return getErrorMessage(fleetsQueryError);
-    if (fleetsRes && !fleetsRes.fleets?.length) return "No fleets available. Please create a Digital Twin fleet first.";
+    if (fleetMeta && !fleetMeta.length) return "No fleets available. Please create a Digital Twin fleet first.";
     if (fleetQueryError) return getErrorMessage(fleetQueryError);
     if (machineQueryError) return getErrorMessage(machineQueryError);
     return null;
-  }, [datasetLoading, activeRegistryId, fleetsQueryError, fleetsRes, fleetQueryError, machineQueryError]);
+  }, [datasetLoading, activeRegistryId, fleetsQueryError, fleetMeta, fleetQueryError, machineQueryError]);
 
-  if (loading || datasetLoading) {
-    return (
-      <div className="flex items-center justify-center h-[60vh]">
-        <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4 text-accent" />
-          <p className="text-sm text-muted-foreground">Loading dashboard...</p>
-        </div>
-      </div>
-    );
+  if (loading) {
+    return <DashboardPageSkeleton />;
   }
 
   if (error) {
@@ -905,60 +932,29 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">{scope === "fleet" ? "Fleet View" : "Machine View"}</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            {scope === "fleet"
-              ? `Aggregated health and performance across ${fleetData.fleet_name || "all machines"}`
-              : "Deep telemetry and KPIs for a single machine"}
+      <div>
+        <h1 className="text-2xl font-semibold">{isFleetScope ? "Fleet view" : "Machine view"}</h1>
+        <p className="text-sm text-muted-foreground mt-0.5">
+          {isFleetScope
+            ? `Aggregated health and performance across ${fleetData.fleet_name || "all machines"}`
+            : "Deep telemetry and KPIs for a single machine"}
+        </p>
+        <p className="text-xs text-muted-foreground mt-1">
+          Scope and machine selection are in the left sidebar (Intelligence scope).
+        </p>
+        {userRole && (
+          <p className="text-xs text-muted-foreground mt-1">
+            Insights tailored for: <span className="font-semibold text-foreground capitalize">{userRole}</span>
           </p>
-          {userRole && (
-            <p className="text-xs text-muted-foreground mt-1">
-              Insights tailored for: <span className="font-semibold text-foreground capitalize">{userRole}</span>
-            </p>
-          )}
-        </div>
-        <div className="flex items-center gap-3">
-          {scope === "single" && (
-            <Select value={selectedMachineId} onValueChange={setSelectedMachineId}>
-              <SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {fleetData.roster.map((m) => (
-                  <SelectItem key={m.machine_id} value={m.machine_id}>
-                    {m.display_id} — {m.equipment_name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          <div className="flex rounded-button border bg-card p-0.5">
-            <button
-              onClick={() => setScope("single")}
-              className={`flex items-center gap-1.5 rounded-button px-3 py-1.5 text-xs font-medium transition-colors ${
-                scope === "single" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Cog className="h-3.5 w-3.5" /> Machine View
-            </button>
-            <button
-              onClick={() => setScope("fleet")}
-              className={`flex items-center gap-1.5 rounded-button px-3 py-1.5 text-xs font-medium transition-colors ${
-                scope === "fleet" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Cpu className="h-3.5 w-3.5" /> Fleet View
-            </button>
-          </div>
-        </div>
+        )}
       </div>
 
-      {scope === "fleet" ? (
+      {isFleetScope ? (
         <FleetView
           fleetData={fleetData}
           onSelect={(id) => {
-            setSelectedMachineId(id);
-            setScope("single");
+            setMid(id);
+            setScope("machine");
           }}
         />
       ) : (

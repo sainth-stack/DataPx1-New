@@ -25,8 +25,18 @@ import NotFound from "@/pages/NotFound";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
 import DigitalTwin from "@/pages/DigitalTwin";
+import OemIntelligence from "@/pages/OemIntelligence";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 2 * 60 * 1000,   // 2 min — most screens reuse cached data on re-visit
+      gcTime: 10 * 60 * 1000,     // 10 min in memory after component unmount
+      retry: 1,                   // one retry on failure
+      refetchOnWindowFocus: false, // don't hammer API on tab-switch
+    },
+  },
+});
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -50,6 +60,8 @@ const App = () => (
                 <Route path="/bot" element={<Navigate to="/vector-ai" replace />} />
                 <Route path="/data-quality" element={<DataQuality />} />
                 <Route path="/data-modelling" element={<DataModelling />} />
+                <Route path="/oem-intelligence" element={<OemIntelligence />} />
+                <Route path="/oem-intelligence/:domain" element={<OemIntelligence />} />
                 <Route path="/reports" element={<Reports />} />
                 <Route path="/admin" element={<AdminLayout />}>
                   <Route index element={<Admin />} />

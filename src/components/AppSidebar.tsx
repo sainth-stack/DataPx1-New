@@ -1,202 +1,307 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import {
-  Database, LayoutDashboard, Boxes, Shield,
-  ChevronLeft, ChevronRight, ArrowLeft, Building2, Users, ShieldCheck, Clock, LogOut, FlaskConical, FileText,
-  Workflow, Sparkles, Network,
-} from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useSidebarState } from "@/hooks/use-sidebar-state";
-import { useAuth } from "@/contexts/AuthContext";
-import { DatapxLogo } from "@/components/DatapxLogo";
 import {
-  Tooltip as UITooltip,
-  TooltipContent,
-  TooltipTrigger,
-  TooltipProvider,
-} from "@/components/ui/tooltip";
+  APP_NAV_GROUPS,
+  SIDEBAR_WIDTH_PX,
+  type NavGroup,
+  type NavItem,
+} from "@/config/appNavigation";
+import { useOemIntelligence } from "@/contexts/OemIntelligenceContext";
+import { useAuth } from "@/contexts/AuthContext";
+import { isOemRoute, parseDomainFromPath } from "@/lib/oem/engine";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useEffect, useState } from "react";
+import { IntelligenceSettingsDialog } from "@/components/IntelligenceSettingsDialog";
+import { OemMachineSelect } from "@/components/oem/OemShell";
 
-const mainNavItems = [
-  { title: "Digital Twin", path: "/digital-twin", icon: Network, disabled: false },
-  { title: "Data Preparation", path: "/data-preparation", icon: FlaskConical, disabled: false },
-  { title: "Data Ingestion", path: "/data-ingestion", icon: Database, disabled: false },
-  { title: "Data Processing", path: "/data-processing", icon: Workflow, disabled: false },
-  { title: "Data Quality Assessment", path: "/data-quality", icon: ShieldCheck, disabled: false },
-  { title: "Dashboard", path: "/dashboard", icon: LayoutDashboard, disabled: false },
-  { title: "Data Modelling & Prescriptive AI", path: "/data-modelling", icon: Boxes, disabled: false },
-  { title: "Vector Agents", path: "/vector-ai", icon: Sparkles, disabled: false },
-  { title: "Reports", path: "/reports", icon: FileText, disabled: false },
-  { title: "Administration", path: "/admin", icon: Shield, disabled: false },
-];
+function isNavItemActive(
+  item: NavItem,
+  pathname: string,
+  oemDomain: ReturnType<typeof parseDomainFromPath>
+): boolean {
+  if (item.kind === "oem") {
+    return isOemRoute(pathname) && oemDomain === item.domain;
+  }
+  if (pathname === item.path) return true;
+  if (item.path === "/dashboard") return pathname === item.path;
+  return item.path !== "/" && pathname.startsWith(`${item.path}/`);
+}
+
+function isGroupActive(
+  group: NavGroup,
+  pathname: string,
+  oemDomain: ReturnType<typeof parseDomainFromPath>
+): boolean {
+  return group.items.some((item) => isNavItemActive(item, pathname, oemDomain));
+}
 
 const adminNavItems = [
-  { title: "Tenants", path: "/admin/tenants", icon: Building2 },
-  { title: "Organizations", path: "/admin/organizations", icon: Building2 },
-  { title: "User Roles", path: "/admin/user-roles", icon: ShieldCheck },
-  { title: "Users", path: "/admin/users", icon: Users },
-  { title: "User Sessions", path: "/admin/user-sessions", icon: Clock },
+  { title: "Overview", path: "/admin" },
+  { title: "Tenants", path: "/admin/tenants" },
+  { title: "Organizations", path: "/admin/organizations" },
+  { title: "User Roles", path: "/admin/user-roles" },
+  { title: "Users", path: "/admin/users" },
+  { title: "User Sessions", path: "/admin/user-sessions" },
 ];
 
-
-
 export function AppSidebar() {
-  const { collapsed, toggle } = useSidebarState();
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
+  const isMobile = useIsMobile();
+  const [navOpen, setNavOpen] = useState(!isMobile);
+  const {
+    scope,
+    setScope,
+    setSettingsOpen,
+  } = useOemIntelligence();
 
   const isAdminRoute = location.pathname.startsWith("/admin");
-  const navItems = isAdminRoute ? adminNavItems : mainNavItems;
+  const oemDomain = parseDomainFromPath(location.pathname);
+
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(APP_NAV_GROUPS.map((g) => [g.number, true]))
+  );
+
+  useEffect(() => {
+    APP_NAV_GROUPS.forEach((group) => {
+      if (isGroupActive(group, location.pathname, oemDomain)) {
+        setExpandedGroups((prev) =>
+          prev[group.number] ? prev : { ...prev, [group.number]: true }
+        );
+      }
+    });
+  }, [location.pathname, oemDomain]);
+
+  const toggleGroup = (number: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [number]: !prev[number] }));
+  };
+
+  const intelligenceScopePanel = !isAdminRoute ? (
+    <div
+      className="flex shrink-0 flex-col gap-2 rounded-lg border border-[hsl(var(--oem-side-line))]/80 bg-[hsl(var(--oem-side2))]/90 p-2.5"
+      aria-label="Intelligence scope"
+    >
+      <span className="px-0.5 text-xs font-semibold text-[hsl(var(--oem-side-ink))]">
+        Intelligence scope
+      </span>
+      <div
+        className="grid grid-cols-2 gap-0.5 rounded-md bg-[hsl(var(--oem-side))] p-0.5"
+        role="group"
+        aria-label="Fleet or machine view"
+      >
+        {(["fleet", "machine"] as const).map((s) => (
+          <button
+            key={s}
+            type="button"
+            aria-pressed={scope === s}
+            onClick={() => setScope(s)}
+            className={cn(
+              "min-h-[34px] rounded-[6px] px-1.5 py-1 text-[11px] font-semibold leading-tight transition-colors",
+              scope === s
+                ? "bg-[hsl(var(--oem-accent))] text-white"
+                : "text-[hsl(var(--oem-side-mute))] hover:text-[hsl(var(--oem-side-ink))]"
+            )}
+          >
+            {s === "fleet" ? "Factory fleet" : "Machine view"}
+          </button>
+        ))}
+      </div>
+      {scope === "machine" ? (
+        <OemMachineSelect variant="sidebar" className="gap-1.5" />
+      ) : null}
+    </div>
+  ) : null;
 
   const handleLogout = () => {
     logout();
     navigate("/login");
   };
 
+  const navBody = (
+    <>
+      <div className={cn("flex flex-col gap-0.5", !navOpen && isMobile && "hidden")}>
+        {isAdminRoute
+          ? adminNavItems.map((item) => {
+              const active = location.pathname === item.path;
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  className={cn(
+                    "rounded-lg px-2.5 py-2 text-[13px]",
+                    active
+                      ? "bg-[hsl(var(--oem-side3))] font-semibold text-white"
+                      : "text-[hsl(var(--oem-side-ink))] hover:bg-[hsl(var(--oem-side2))] hover:text-white"
+                  )}
+                >
+                  {item.title}
+                </Link>
+              );
+            })
+          : APP_NAV_GROUPS.map((group) => {
+              const groupActive = isGroupActive(
+                group,
+                location.pathname,
+                oemDomain
+              );
+              const isExpanded = expandedGroups[group.number] !== false;
+
+              return (
+                <div key={group.number} className="flex flex-col gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.number)}
+                    aria-expanded={isExpanded}
+                    className="flex w-full items-center gap-1.5 rounded-lg py-1 pl-0.5 pr-1 text-left"
+                  >
+                    {isExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--oem-side-mute))]" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--oem-side-mute))]" />
+                    )}
+                    <span
+                      className={cn(
+                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                        groupActive
+                          ? "bg-amber-500 text-[#13233a]"
+                          : "bg-[#24405f] text-[#e6ecf4]"
+                      )}
+                    >
+                      {group.number}
+                    </span>
+                    <span
+                      className={cn(
+                        "min-w-0 flex-1 truncate text-xs font-semibold",
+                        groupActive
+                          ? "text-white"
+                          : "text-[hsl(var(--oem-side-mute))]"
+                      )}
+                    >
+                      {group.title}
+                    </span>
+                  </button>
+                  {isExpanded
+                    ? group.items.map((item) => {
+                        const active = isNavItemActive(
+                          item,
+                          location.pathname,
+                          oemDomain
+                        );
+                        return (
+                          <Link
+                            key={item.path}
+                            to={item.path}
+                            onClick={() => isMobile && setNavOpen(false)}
+                            aria-current={active ? "page" : undefined}
+                            className={cn(
+                              "block rounded-lg py-2 pl-5 pr-1 text-[13px]",
+                              active
+                                ? "bg-[hsl(var(--oem-side3))] font-semibold text-white"
+                                : "text-[hsl(var(--oem-side-ink))] hover:bg-[hsl(var(--oem-side2))] hover:text-white"
+                            )}
+                          >
+                            {item.title}
+                          </Link>
+                        );
+                      })
+                    : null}
+                </div>
+              );
+            })}
+      </div>
+    </>
+  );
+
   return (
-    <aside
-      className={cn(
-        "fixed left-0 top-0 z-40 flex h-screen flex-col transition-all duration-200 rounded-[10px]",
-        collapsed ? "w-sidebar-collapsed" : "w-sidebar-expanded"
-      )}
-      style={{ background: "#1a2a3a" }}
-    >
-      {/* Logo header */}
-      <div
-        className={cn(
-          "flex items-center border-b border-white/[0.06]",
-          collapsed ? "justify-center px-2 h-20" : "justify-start px-4 h-20"
-        )}
-        style={{ borderRadius: "10px 10px 0 0" }}
+    <>
+      <aside
+        className="fixed left-0 top-0 z-40 flex h-screen flex-col gap-3 overflow-hidden px-2 py-4 text-[#e6ecf4]"
+        style={{
+          width: SIDEBAR_WIDTH_PX,
+          background: "hsl(var(--oem-side))",
+        }}
+        aria-label="DataPX1 navigation"
       >
-        <DatapxLogo collapsed={collapsed} />
-      </div>
-
-      {/* User Profile */}
-      <div className={cn(
-        "border-b border-white/[0.06] px-3 py-3",
-        collapsed ? "flex justify-center" : "flex items-center gap-3"
-      )}>
-        <div className="relative h-9 w-9 shrink-0">
-          <div className="h-9 w-9 rounded-full flex items-center justify-center text-xs font-bold text-white" style={{ background: "#2a4a6a" }}>
-            {user?.username ? user.username.slice(0, 2).toUpperCase() : "?"}
-          </div>
-          <div className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 bg-emerald-400" style={{ borderColor: "#1a2a3a" }} />
-        </div>
-        {!collapsed && (
-          <div className="min-w-0">
-            <p className="text-[13px] font-bold text-white truncate">{user?.username || "Guest"}</p>
-            <p className="text-[11px] truncate" style={{ color: "#7a9ab5" }}>
-              {Array.isArray(user?.role) ? user.role[0] : user?.role ?? ""}
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* Back button for admin */}
-      {isAdminRoute && (
-        <div className="px-2 pt-3 pb-1">
-          <button
-            onClick={() => navigate("/dashboard")}
-            className={cn(
-              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors w-full hover:bg-white/[0.06]"
-            )}
-            style={{ color: "#8aaec8" }}
-            title="Back to Home"
+        <div className="flex shrink-0 items-center gap-2.5 px-1.5">
+          <div
+            className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[9px] bg-[#1f3a5c] text-xs font-bold text-white"
+            aria-hidden
           >
-            <ArrowLeft className="h-5 w-5 shrink-0" />
-            {!collapsed && <span>Back to Home</span>}
+            PX1
+          </div>
+          <div className="min-w-0 flex-1">
+            <b className="block truncate text-sm text-white">Asset Optimization</b>
+            <span className="block truncate text-xs text-[hsl(var(--oem-side-mute))]">
+              Decision Intelligence · Machine
+            </span>
+          </div>
+          {isMobile ? (
+            <button
+              type="button"
+              className="ml-auto rounded-lg bg-[hsl(var(--oem-side2))] px-3 py-2 text-xs font-semibold text-white"
+              aria-expanded={navOpen}
+              onClick={() => setNavOpen((o) => !o)}
+            >
+              Menu
+            </button>
+          ) : null}
+        </div>
+
+        {isAdminRoute && (
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className="flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-[hsl(var(--oem-side-ink))] hover:bg-[hsl(var(--oem-side2))]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Home
+          </button>
+        )}
+
+        {intelligenceScopePanel}
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="flex flex-col gap-3 py-0.5">{navBody}</div>
+        </div>
+
+        <div
+          className={cn(
+            "mt-auto flex flex-col gap-0.5 border-t border-[hsl(var(--oem-side-line))] pt-2.5",
+            !navOpen && isMobile && "hidden"
+          )}
+        >
+          <Link
+            to="/admin"
+            aria-current={isAdminRoute ? "page" : undefined}
+            className={cn(
+              "rounded-lg px-2.5 py-2 text-left text-[13px]",
+              isAdminRoute
+                ? "bg-[hsl(var(--oem-side3))] font-semibold text-white"
+                : "text-[hsl(var(--oem-side-ink))] hover:bg-[hsl(var(--oem-side2))] hover:text-white"
+            )}
+          >
+            Administration
+          </Link>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="rounded-lg px-2.5 py-2 text-left text-[13px] text-[hsl(var(--oem-side-ink))] hover:bg-[hsl(var(--oem-side2))] hover:text-white"
+          >
+            Intelligence settings
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-[hsl(var(--oem-side-ink))] hover:bg-[hsl(var(--oem-side2))] hover:text-white"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign out
           </button>
         </div>
-      )}
-
-      <nav className="flex-1 space-y-[2px] px-2 py-3 overflow-y-auto">
-        <TooltipProvider>
-          {navItems.map((item) => {
-            const active = isAdminRoute
-              ? location.pathname === item.path
-              : location.pathname.startsWith(item.path);
-            
-            if (item.disabled) {
-              return (
-                <UITooltip key={item.path}>
-                  <TooltipTrigger asChild>
-                    <div
-                      className={cn(
-                        "group flex items-center gap-3 rounded-lg text-sm font-medium transition-all duration-150 cursor-not-allowed opacity-50"
-                      )}
-                      style={{
-                        padding: "10px 12px",
-                        borderRadius: "8px",
-                        color: "#6a8aa8",
-                      }}
-                    >
-                      <item.icon
-                        className="h-[18px] w-[18px] shrink-0"
-                        style={{ color: "#6a8aa8" }}
-                      />
-                      {!collapsed && <span>{item.title}</span>}
-                    </div>
-                  </TooltipTrigger>
-                  <TooltipContent side="right" className="bg-card border">
-                    <div className="text-xs">
-                      <p className="font-semibold mb-1">Coming Soon</p>
-                      <p className="text-muted-foreground">This feature is currently in development</p>
-                    </div>
-                  </TooltipContent>
-                </UITooltip>
-              );
-            }
-            
-            return (
-              <Link
-                key={item.path}
-                to={item.path}
-                title={item.title}
-                className={cn(
-                  "group flex items-center gap-3 rounded-lg text-sm font-medium transition-all duration-150",
-                  active ? "font-bold text-white" : "hover:bg-white/[0.05]"
-                )}
-                style={{
-                  padding: "10px 12px",
-                  borderRadius: "8px",
-                  ...(active
-                    ? { background: "#2a4a6a", color: "#ffffff" }
-                    : { color: "#8aaec8" }),
-                }}
-              >
-                <item.icon
-                  className="h-[18px] w-[18px] shrink-0"
-                  style={{ color: active ? "#ffffff" : "#8aaec8" }}
-                />
-                {!collapsed && <span>{item.title}</span>}
-              </Link>
-            );
-          })}
-        </TooltipProvider>
-      </nav>
-
-      {/* Sign Out */}
-      <button
-        onClick={handleLogout}
-        className={cn(
-          "flex items-center gap-3 border-t border-white/[0.06] px-4 py-3 text-sm font-medium transition-colors hover:bg-white/[0.06]",
-          collapsed ? "justify-center px-2" : ""
-        )}
-        style={{ color: "#8aaec8" }}
-        title="Sign Out"
-      >
-        <LogOut className="h-4 w-4 shrink-0" />
-        {!collapsed && <span>Sign Out</span>}
-      </button>
-
-      <button
-        onClick={toggle}
-        className="flex h-10 items-center justify-center border-t border-white/[0.06] transition-colors"
-        style={{ color: "#8aaec8" }}
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-      >
-        {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-      </button>
-    </aside>
+      </aside>
+      <IntelligenceSettingsDialog />
+    </>
   );
 }

@@ -28,6 +28,8 @@ export { analyticsApi } from "./analytics";
 export { reportsApi } from "./reports";
 export { adminApi } from "./admin";
 export { modellingAiApi, ACTION_LABELS } from "./modellingAi";
+export { oemIntelligenceApi } from "./oemIntelligence";
+export type { OemKpiCard, OemPlainInsights } from "./oemIntelligence";
 export type {
   ModellingAiAction,
   ModellingAiContext,

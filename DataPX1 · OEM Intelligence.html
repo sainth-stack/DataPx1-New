@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DataPX1 · Machine Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f3f5f8;--card:#ffffff;--line:#e3e8ef;--line2:#eef1f5;--text:#0f172a;--muted:#5b6678;--chip:#eef1f5;
+  --accent:#2563eb;--accent-ink:#1e40af;--accent-soft:#e8effd;
+  --crit:#ea580c;--crit-ink:#9a3412;--crit-soft:#fdebe1;
+  --warn:#c99208;--warn-ink:#854d0e;--warn-soft:#fdf3d6;
+  --good-ink:#0f5132;
+  --side:#13233a;--side2:#1b304d;--side3:#2b4a75;--side-ink:#c9d4e3;--side-mute:#a9b6c8;--side-line:#2a4263;
+  --amber:#f59e0b;--shadow:0 1px 2px rgba(15,23,42,.05);
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0c1522;--card:#132033;--line:#22344d;--line2:#1b2b41;--text:#e6ecf4;--muted:#9fb0c6;--chip:#1b2b41;
+    --accent:#5b8def;--accent-ink:#c3d4fb;--accent-soft:#1c2f52;
+    --crit:#f97316;--crit-ink:#fdba8c;--crit-soft:#3b1f12;
+    --warn:#e2b23a;--warn-ink:#f3d58a;--warn-soft:#3a2f10;--good-ink:#9be2bd;
+    --side:#0a1320;--side2:#13233a;--side3:#24456f;--side-line:#1f3350;--shadow:none;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0c1522;--card:#132033;--line:#22344d;--line2:#1b2b41;--text:#e6ecf4;--muted:#9fb0c6;--chip:#1b2b41;
+  --accent:#5b8def;--accent-ink:#c3d4fb;--accent-soft:#1c2f52;
+  --crit:#f97316;--crit-ink:#fdba8c;--crit-soft:#3b1f12;
+  --warn:#e2b23a;--warn-ink:#f3d58a;--warn-soft:#3a2f10;--good-ink:#9be2bd;
+  --side:#0a1320;--side2:#13233a;--side3:#24456f;--side-line:#1f3350;--shadow:none;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.45}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+img,svg{max-width:100%}
+.app{display:flex;min-height:100%}
+/* sidebar */
+.side{flex:0 0 264px;width:264px;background:var(--side);color:#e6ecf4;display:flex;flex-direction:column;gap:14px;padding:18px 12px 18px;position:sticky;top:env(safe-area-inset-top,0px);align-self:flex-start;max-height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:0 6px}
+.logo{width:38px;height:38px;border-radius:9px;background:#1f3a5c;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;color:#fff;flex:none}
+.brand b{display:block;font-size:14px;color:#fff}
+.brand span{font-size:12px;color:var(--side-mute)}
+.menu-btn{display:none;margin-left:auto;background:var(--side2);border:0;color:#fff;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600}
+.scopebox{background:var(--side2);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.scopebox .lbl{font-size:12px;color:var(--side-mute);font-weight:600}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--side);border-radius:8px;padding:3px}
+.seg button{border:0;border-radius:6px;padding:8px 6px;font-size:12px;font-weight:600;background:transparent;color:var(--side-ink)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.scopebox .cap{font-size:12px;color:var(--side-ink)}
+.navgroup{display:flex;flex-direction:column;gap:2px}
+.gh{display:flex;align-items:center;gap:8px;padding:6px 8px 4px}
+.gh .n{width:20px;height:20px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:#24405f;color:#e6ecf4;flex:none}
+.gh .n.hi{background:var(--amber);color:#13233a}
+.gh .t{font-size:12px;color:var(--side-mute);font-weight:600}
+.navitem{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;border-radius:8px;padding:9px 10px;font-size:13px;background:transparent;color:var(--side-ink)}
+.navitem:hover{background:var(--side2);color:#fff}
+.navitem[aria-current="page"]{background:var(--side3);color:#fff;font-weight:600}
+.new{font-size:10px;font-weight:700;padding:2px 6px;border-radius:999px;background:var(--amber);color:#13233a}
+.sidefoot{margin-top:auto;border-top:1px solid var(--side-line);padding-top:10px;display:flex;flex-direction:column;gap:2px}
+/* main */
+main{flex:999 1 560px;min-width:0;padding:20px 28px 64px;display:flex;flex-direction:column;gap:18px}
+.top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.crumb{font-size:12px;color:var(--muted)}
+h1{margin:2px 0 4px;font-size:26px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
+.sub{margin:0;font-size:14px;color:var(--muted);max-width:72ch}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{font-size:12px;font-weight:600;padding:6px 10px;border-radius:999px;background:var(--chip);color:var(--text);display:inline-flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:999px;background:#22c55e}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;min-height:38px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.small{padding:6px 10px;font-size:12px;min-height:32px}
+.btn[disabled]{opacity:.6;cursor:default}
+.scopebar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.scopebar .seg2{display:inline-grid;grid-template-columns:auto auto;gap:4px;background:var(--chip);border-radius:9px;padding:3px}
+.seg2 button{border:0;border-radius:7px;padding:8px 12px;font-size:13px;font-weight:600;background:transparent;color:var(--text)}
+.seg2 button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.scopebar label{font-size:12px;color:var(--muted);font-weight:600}
+.scopebar select{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 10px;min-height:38px;max-width:100%}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.tab{border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-size:13px;font-weight:600;background:var(--card);color:var(--text)}
+.tab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.signals{font-size:12px;color:var(--muted)}
+.signals b{color:var(--text);margin-right:6px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow)}
+.kpi .l{font-size:12px;font-weight:600;color:var(--muted)}
+.kpi .v{font-size:26px;font-weight:700;letter-spacing:-.01em;line-height:1.2;overflow-wrap:anywhere}
+.kpi .v.sm{font-size:18px}
+.t-crit{color:var(--crit-ink)}.t-warn{color:var(--warn-ink)}.t-ok{color:var(--accent-ink)}.t-plain{color:var(--muted)}
+.kpi .s{font-size:12px;font-weight:600}
+.cols{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.colmain{flex:2 1 520px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.colside{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}
+.card h2{margin:0;font-size:16px;font-weight:700}
+.ch{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline}
+.ch .note{font-size:12px;color:var(--muted)}
+.bars{display:flex;flex-direction:column;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr) 84px;gap:10px;align-items:center}
+.bar .bl{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track{height:10px;background:var(--line2);border-radius:999px;overflow:hidden}
+.fill{height:100%;border-radius:999px}
+.bar .bv{font-size:13px;font-weight:600;text-align:right}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:620px}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line2);font-size:13px;vertical-align:middle}
+tr.sel td{background:var(--accent-soft)}
+.mlink{background:transparent;border:0;padding:2px 0;text-align:left;display:flex;flex-direction:column;gap:1px}
+.mlink b{color:var(--accent-ink);font-size:13px}
+.mlink span{font-size:12px;color:var(--muted)}
+.chip{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.c-crit{background:var(--crit-soft);color:var(--crit-ink)}.c-warn{background:var(--warn-soft);color:var(--warn-ink)}.c-ok{background:var(--accent-soft);color:var(--accent-ink)}.c-plain{background:var(--chip);color:var(--text)}
+.chain{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.step{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg);display:flex;flex-direction:column;gap:6px}
+.step .sh{display:flex;gap:8px;align-items:center}
+.step .num{width:22px;height:22px;border-radius:999px;background:var(--side);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.step .dn{font-size:12px;font-weight:700;color:var(--accent-ink)}
+.step p{margin:0;font-size:13px}
+.ins h3{margin:0 0 4px;font-size:12px;font-weight:700}
+.ins p{margin:0 0 6px;font-size:13px}
+.ins .see{color:var(--accent-ink)}.ins .iss{color:var(--crit-ink)}.ins .act{color:var(--good-ink)}
+.handoff{background:var(--side);color:#e6ecf4;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.handoff h2{margin:0;font-size:15px;color:#fff}
+.handoff p{margin:0;font-size:12px;color:var(--side-ink)}
+.handoff button{text-align:left;background:var(--side3);color:#fff;border:0;border-radius:8px;padding:11px 12px;font-size:13px;font-weight:600;min-height:44px}
+.handoff button.pri{background:var(--accent)}
+.queue{display:flex;flex-direction:column;gap:8px}
+.qi{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.qi .qt{font-size:13px;font-weight:600}
+.qi .qm{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.empty{font-size:13px;color:var(--muted);padding:6px 0}
+.live{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.lv{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.lv .ll{font-size:12px;color:var(--muted);font-weight:600}
+.lv .lval{font-size:18px;font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.svgwrap{overflow-x:auto}
+.modpage .card p{margin:0}
+/* fab + drawer */
+.fab{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--side);color:#fff;border:0;border-radius:999px;padding:12px 18px;font-weight:700;font-size:13px;box-shadow:0 6px 18px rgba(15,23,42,.25);z-index:20;min-height:44px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);background:var(--card);border-left:1px solid var(--line);z-index:30;display:flex;flex-direction:column;transform:translateX(100%);transition:transform .2s ease;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.drawer.open{transform:none}
+.dh{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
+.dh b{font-size:15px}
+.msgs{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.msg{padding:10px 12px;border-radius:10px;font-size:13px;white-space:pre-wrap;max-width:92%}
+.msg.u{align-self:flex-end;background:var(--accent);color:#fff}
+.msg.a{align-self:flex-start;background:var(--chip)}
+.sugs{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 10px}
+.sugs button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 10px;font-size:12px}
+.composer{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+.composer textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:var(--bg);min-height:44px;max-height:120px}
+dialog{border:1px solid var(--line);border-radius:14px;padding:0;background:var(--card);color:var(--text);width:min(560px,94vw)}
+dialog::backdrop{background:rgba(10,19,32,.5)}
+.dlg{padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.dlg h2{margin:0;font-size:18px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:12px;font-weight:600;color:var(--muted)}
+.field input{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px;min-height:38px}
+.dlg .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.err{font-size:12px;color:var(--crit-ink)}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--side);color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:600;z-index:40;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (max-width:900px){
+  .app{flex-direction:column}
+  .side{position:static;width:100%;flex:none;max-height:none;gap:10px}
+  .menu-btn{display:inline-block}
+  .side.closed .navwrap,.side.closed .sidefoot{display:none}
+  main{padding:16px 14px 80px}
+  .bar{grid-template-columns:minmax(90px,120px) minmax(0,1fr) 70px}
+}
+@media (prefers-reduced-motion:reduce){.drawer,.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side closed" id="side" aria-label="DataPX1 navigation">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">PX1</div>
+      <div><b>Asset Optimization</b><span>Decision Intelligence · Machine</span></div>
+      <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="navwrap">Menu</button>
+    </div>
+    <div class="scopebox">
+      <span class="lbl">Intelligence scope</span>
+      <div class="seg" id="sideSeg">
+        <button data-act="scope" data-v="fleet">Factory fleet</button>
+        <button data-act="scope" data-v="machine">One machine</button>
+      </div>
+      <span class="cap" id="scopeCap"></span>
+    </div>
+    <div class="navwrap" id="navwrap"></div>
+    <div class="sidefoot">
+      <button class="navitem" data-act="module" data-v="admin">Administration</button>
+      <button class="navitem" data-act="settings">Intelligence settings</button>
+    </div>
+  </aside>
+  <main id="main" tabindex="-1"></main>
+</div>
+
+<button class="fab" id="fab" hidden data-act="drawer">Vector AI</button>
+<aside class="drawer" id="drawer" aria-label="Vector AI assistant" aria-hidden="true">
+  <div class="dh"><b>Vector AI · Machine Intelligence</b><button class="btn small" data-act="drawer-close">Close</button></div>
+  <div class="msgs" id="msgs" aria-live="polite"></div>
+  <div class="sugs" id="sugs"></div>
+  <form class="composer" id="composer">
+    <label class="vh" for="q">Ask Vector AI</label>
+    <textarea id="q" rows="1" placeholder="Ask about this fleet or machine"></textarea>
+    <button class="btn primary" type="submit" id="sendBtn">Send</button>
+  </form>
+</aside>
+
+<dialog id="settingsDlg" aria-labelledby="setTitle">
+  <form class="dlg" id="settingsForm" method="dialog">
+    <h2 id="setTitle">Intelligence settings</h2>
+    <div class="grid2">
+      <div class="field"><label for="s-risk">Critical failure risk (%)</label><input id="s-risk" type="number" min="10" max="95" step="1"></div>
+      <div class="field"><label for="s-oee">OEE target (%)</label><input id="s-oee" type="number" min="40" max="99" step="1"></div>
+      <div class="field"><label for="s-tariff">Energy tariff (€ per kWh)</label><input id="s-tariff" type="number" min="0.01" max="2" step="0.01"></div>
+      <div class="field"><label for="s-hours">Production hours per day</label><input id="s-hours" type="number" min="1" max="24" step="1"></div>
+      <div class="field"><label for="s-days">Production days per year</label><input id="s-days" type="number" min="1" max="365" step="1"></div>
+      <div class="field"><label for="s-recover">Idle energy recoverable by standby (%)</label><input id="s-recover" type="number" min="0" max="100" step="5"></div>
+    </div>
+    <div class="card" style="padding:12px">
+      <div class="ch"><h2 style="font-size:14px">Fleet data</h2><span class="note" id="dataNote"></span></div>
+      <p style="margin:0;font-size:12px;color:var(--muted)">Import a CSV with columns id, name, risk, rul, mode, window, kw, idle, unit, drift, spare, stock, lead, a, p, q, loss. Export the current fleet to get the template.</p>
+      <div class="toolbar">
+        <label class="btn small" for="csvIn">Import CSV</label>
+        <input id="csvIn" type="file" accept=".csv,text/csv" class="vh">
+        <button type="button" class="btn small" id="exportBtn">Export CSV</button>
+        <button type="button" class="btn small" id="resetBtn">Restore sample fleet</button>
+      </div>
+      <span class="err" id="csvErr" role="alert"></span>
+    </div>
+    <div class="row">
+      <button type="button" class="btn" id="setCancel">Cancel</button>
+      <button type="button" class="btn primary" id="setSave">Save settings</button>
+    </div>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function(){
+'use strict';
+var SAMPLE = [
+  {id:'M-001',name:'CNC Machining Centre',risk:0.31,rul:41,mode:'Spindle temperature drift',window:'Planned PM, week 46',kw:38,idle:18,unit:'1.9 kWh/part',drift:3,spare:'Spindle bearing kit',stock:2,lead:10,a:92,p:88,q:99,loss:'Tool changes'},
+  {id:'M-002',name:'Hydraulic Press',risk:0.64,rul:14,mode:'Hydraulic seal leak',window:'Saturday shutdown',kw:55,idle:24,unit:'3.1 kWh/batch',drift:6,spare:'Seal kit HP-200',stock:0,lead:12,a:86,p:84,q:98,loss:'Pressure faults'},
+  {id:'M-003',name:'Robot Welding Cell',risk:0.18,rul:72,mode:'Wire-feed motor wear',window:'Next planned PM',kw:22,idle:12,unit:'0.8 kWh/assembly',drift:1,spare:'Wire-feed motor',stock:1,lead:18,a:95,p:91,q:97,loss:'Fixture changeovers'},
+  {id:'M-004',name:'Air Compressor',risk:0.82,rul:6,mode:'Bearing wear, vibration up 34%',window:'Thursday changeover',kw:75,idle:31,unit:'0.14 kWh/m³',drift:12,spare:'Drive-end bearing set',stock:0,lead:21,a:81,p:90,q:100,loss:'Unplanned stops'},
+  {id:'M-005',name:'Injection Moulder',risk:0.22,rul:58,mode:'Heater band degradation',window:'Next planned PM',kw:48,idle:15,unit:'0.42 kWh/shot',drift:2,spare:'Heater band set',stock:4,lead:7,a:93,p:89,q:96,loss:'Mould changes'},
+  {id:'M-006',name:'Conveyor Line',risk:0.12,rul:90,mode:'Belt tracking drift',window:'Next planned PM',kw:9,idle:40,unit:'0.05 kWh/unit',drift:0,spare:'Drive belt',stock:3,lead:5,a:97,p:92,q:100,loss:'Starved by upstream'},
+  {id:'M-007',name:'Paint Booth Fan',risk:0.48,rul:23,mode:'Impeller imbalance',window:'Planned PM, week 47',kw:30,idle:22,unit:'0.6 kWh/part',drift:7,spare:'Impeller balance kit',stock:1,lead:14,a:90,p:95,q:100,loss:'Filter changes'},
+  {id:'M-008',name:'Laser Cutter',risk:0.27,rul:47,mode:'Lens contamination',window:'Next planned PM',kw:41,idle:20,unit:'1.2 kWh/sheet',drift:4,spare:'Focus lens',stock:5,lead:4,a:91,p:86,q:98,loss:'Material loading'}
+];
+var DOMAINS = ['overview','pm','energy','supply','ops'];
+var LABEL = {overview:'Overview',pm:'Predictive Maintenance',energy:'Energy Optimization',supply:'Supply Chain Optimization',ops:'Asset Operations Optimization'};
+var NAVLABEL = {overview:'Intelligence Overview',pm:'Predictive Maintenance',energy:'Energy Optimization',supply:'Supply Chain Optimization',ops:'Asset Operations'};
+var SIG = {
+  overview:'Telemetry from Data Ingestion, cleansed by Data Quality Assessment; ERP spares and lead times; MES cycle and downtime events',
+  pm:'Vibration, temperature, pressure and motor current; maintenance history; remaining-life models from Data Modelling',
+  energy:'Power meters and drive current; machine state (run, idle, off); production counts',
+  supply:'ERP stock and open purchase orders; supplier lead times; remaining useful life from Predictive Maintenance',
+  ops:'Machine states; cycle counts; scrap and rework; downtime reason codes'
+};
+var MODULES = {
+  'digital-twin':{t:'Digital Twin',d:'Create and manage digital twins for single machines and fleets.',u:'Supplies the machine hierarchy and sensor topology the intelligence layer uses to group machines into a fleet.'},
+  'data-prep':{t:'Data Preparation',d:'Generate and shape datasets, including synthetic data for pilots.',u:'Synthetic scenarios let you test each domain before live data is connected.'},
+  'ingestion':{t:'Data Ingestion',d:'Connect datasets, connectors and file uploads to the workspace.',u:'The live telemetry, ERP and MES feeds every domain reads from.'},
+  'processing':{t:'Data Processing',d:'Raw data preview, statistical summary and feature analysis.',u:'Feature correlations feed the failure-risk and energy-drift models.'},
+  'quality':{t:'Data Quality Assessment',d:'Score raw versus enriched data quality and apply cleansing.',u:'Only quality-checked signals reach the intelligence layer.'},
+  'dashboard':{t:'Dashboard',d:'Per-machine OEE, trends, correlation and remaining useful life.',u:'Stays the operational monitor; Machine Intelligence adds the fleet and cross-domain view on top.'},
+  'modelling':{t:'Data Modelling & Prescriptive AI',d:'KPI, prediction, forecast and outlier models with prescriptive chat.',u:'Hosts the models whose outputs each domain consumes. “Open in Prescriptive AI” hands the current view here.'},
+  'agents':{t:'Vector Agents',d:'Autonomous agents for monitoring, anomalies, alerts, triggers and closed-loop actions.',u:'Every queued action from Machine Intelligence is handed to Vector Agents for execution and audit.'},
+  'reports':{t:'Reports',d:'Agent intelligence, asset performance, sensor diagnostics and custom reports.',u:'Domain summaries can be added as custom reports.'},
+  'admin':{t:'Administration',d:'Tenants, organisations, user roles, users and sessions.',u:'Role access to the Machine Intelligence pages follows existing user roles.'}
+};
+var NAV = [
+  {n:'1',t:'Connect',items:[['module','digital-twin'],['module','data-prep'],['module','ingestion']]},
+  {n:'2',t:'Trust',items:[['module','processing'],['module','quality']]},
+  {n:'3',t:'Understand',items:[['module','dashboard'],['module','modelling']]},
+  {n:'4',t:'Optimize · Machine Intelligence',hi:true,items:[['oem','overview'],['oem','pm'],['oem','energy'],['oem','supply'],['oem','ops']]},
+  {n:'5',t:'Act',items:[['module','agents'],['module','reports']]}
+];
+
+/* ---------- state ---------- */
+var KEY = 'px1-oem-intel-v1';
+var DEF_SET = {risk:60,oee:85,tariff:0.18,hours:16,days:250,recover:60};
+var S = {page:'oem',module:null,scope:'fleet',domain:'overview',mid:'M-004',settings:Object.assign({},DEF_SET),actions:[],fleet:null};
+try{ var saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if(saved){ ['scope','domain','mid','actions','fleet'].forEach(function(k){ if(saved[k]!=null) S[k]=saved[k]; }); if(saved.settings) S.settings=Object.assign({},DEF_SET,saved.settings); } }catch(e){}
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify({scope:S.scope,domain:S.domain,mid:S.mid,settings:S.settings,actions:S.actions,fleet:S.fleet})); }catch(e){} }
+(function readHash(){
+  var h = (location.hash||'').replace(/^#/,''); if(!h) return;
+  var parts = h.split('.'); if(DOMAINS.indexOf(parts[0])>=0){ S.page='oem'; S.domain=parts[0]; if(parts[1]){ S.scope='machine'; S.mid=parts.slice(1).join('.'); } }
+})();
+function F(){ return S.fleet && S.fleet.length ? S.fleet : SAMPLE; }
+function M(){ var f=F(); return f.find(function(x){return x.id===S.mid;}) || f[0]; }
+
+/* ---------- helpers ---------- */
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function r1(n){ return Math.round(n*10)/10; }
+function mean(a){ return a.length? a.reduce(function(s,x){return s+x;},0)/a.length : 0; }
+function median(a){ var s=a.slice().sort(function(x,y){return x-y;}); var h=Math.floor(s.length/2); return s.length%2? s[h] : r1((s[h-1]+s[h])/2); }
+function pct(r){ return Math.round(r*100)+'%'; }
+function oee(x){ return r1(x.a*x.p*x.q/10000); }
+function eur(n){ return '€'+Math.round(n).toLocaleString('en-GB'); }
+function crit(){ return S.settings.risk/100; }
+function riskT(r){ return r>=crit()? 'crit' : r>=crit()-0.2? 'warn':'ok'; }
+function rulT(d){ return d<=14?'crit':d<=30?'warn':'ok'; }
+function idleT(i){ return i>=30?'crit':i>=20?'warn':'ok'; }
+function driftT(d){ return d>=10?'crit':d>=5?'warn':'ok'; }
+function oeeT(o){ var t=S.settings.oee; return o<t-10?'crit':o<t?'warn':'ok'; }
+function idxT(v){ return v<60?'crit':v<75?'warn':'ok'; }
+function queued(type,id){ return S.actions.some(function(a){return a.type===type && a.mid===id && a.status!=='Done';}); }
+function supply(x){
+  if(queued('po',x.id)||queued('expedite',x.id)) return {label:'On order',tone:'ok',score:80};
+  if(x.stock===0 && x.lead>=x.rul) return {label:'Expedite now',tone:'crit',score:20};
+  if(x.stock===0) return {label:'Order this week',tone:'warn',score:55};
+  if(x.stock<2 && x.rul<30) return {label:'Low cover',tone:'warn',score:60};
+  return {label:'Covered',tone:'ok',score:92};
+}
+function chip(t,tone){ return '<span class="chip c-'+(tone||'plain')+'">'+esc(t)+'</span>'; }
+function scores(x){ return [['Predictive Maintenance',Math.round(100-x.risk*100)],['Energy',Math.max(5,Math.round(100-x.idle*1.5-x.drift*2))],['Supply Chain',supply(x).score],['Asset Operations',Math.round(oee(x))]]; }
+function agg(){
+  var f=F(), st=S.settings;
+  var totalKw=f.reduce(function(s,x){return s+x.kw;},0);
+  var idleKw=f.reduce(function(s,x){return s+x.kw*x.idle/100;},0);
+  var idleShare= totalKw? r1(idleKw/totalKw*100):0;
+  var idleKwhDay=Math.round(idleKw*st.hours);
+  var idleCost=idleKw*st.hours*st.days*st.tariff;
+  var byRisk=f.slice().sort(function(a,b){return b.risk-a.risk;});
+  var meanOee=r1(mean(f.map(oee)));
+  var bott=f.slice().sort(function(a,b){return oee(a)-oee(b);})[0];
+  var covered=f.filter(function(x){return supply(x).tone==='ok';}).length;
+  var atRisk=f.filter(function(x){return x.risk>=crit()-0.2;});
+  return {f:f,totalKw:totalKw,idleKw:idleKw,idleShare:idleShare,idleKwhDay:idleKwhDay,idleCost:idleCost,recoverable:idleCost*st.recover/100,byRisk:byRisk,top:byRisk[0],meanOee:meanOee,bott:bott,covered:covered,atRisk:atRisk,
+    pmIdx:Math.round(100-mean(f.map(function(x){return x.risk;}))*100), enIdx:Math.max(0,Math.round(100-idleShare*2)), scIdx:Math.round(covered/f.length*100), opIdx:Math.round(meanOee)};
+}
+
+/* ---------- live telemetry simulation ---------- */
+var LIVE = {}, lastTick = new Date();
+function seedLive(){
+  LIVE={};
+  F().forEach(function(x){
+    var v=[],t=[],k=[]; var vb=1+x.risk*7, tb=52+x.risk*26, kb=x.kw*(1+x.drift/100);
+    for(var i=0;i<40;i++){ var trend=x.risk*i/40; v.push(r1(vb*(0.85+trend*0.3)+(Math.random()-0.5)*0.6)); t.push(r1(tb+(Math.random()-0.5)*2+trend*3)); k.push(r1(kb*(0.8+Math.random()*0.35))); }
+    LIVE[x.id]={vib:v,temp:t,kw:k};
+  });
+}
+function tick(){
+  F().forEach(function(x){
+    var L=LIVE[x.id]; if(!L) return;
+    var vb=1+x.risk*7, tb=52+x.risk*26, kb=x.kw*(1+x.drift/100);
+    function push(arr,val){ arr.push(r1(val)); if(arr.length>40) arr.shift(); }
+    push(L.vib, vb*(0.95+x.risk*0.25)+(Math.random()-0.5)*0.6);
+    push(L.temp, tb+(Math.random()-0.5)*2+x.risk*2);
+    push(L.kw, kb*(0.8+Math.random()*0.35));
+  });
+  lastTick=new Date(); updateLive();
+}
+function spark(vals,color,w,h){
+  w=w||220;h=h||44; if(!vals||!vals.length) return '';
+  var mn=Math.min.apply(null,vals), mx=Math.max.apply(null,vals), rg=(mx-mn)||1;
+  var pts=vals.map(function(v,i){ return (i/(vals.length-1)*w).toFixed(1)+','+(h-4-(v-mn)/rg*(h-8)).toFixed(1); }).join(' ');
+  return '<svg viewBox="0 0 '+w+' '+h+'" width="100%" height="'+h+'" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="'+color+'" stroke-width="2" points="'+pts+'"/></svg>';
+}
+function updateLive(){
+  document.querySelectorAll('[data-spark]').forEach(function(el){ var p=el.getAttribute('data-spark').split('|'); var L=LIVE[p[0]]; if(L) el.innerHTML=spark(L[p[1]],'var(--accent)'); });
+  document.querySelectorAll('[data-lval]').forEach(function(el){ var p=el.getAttribute('data-lval').split('|'); var L=LIVE[p[0]]; if(L){ var a=L[p[1]]; el.textContent=a[a.length-1]+' '+p[2]; } });
+  var lt=document.getElementById('liveTime'); if(lt) lt.textContent='Live · updated '+lastTick.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+
+/* ---------- building blocks ---------- */
+function kpi(l,v,s,tone,small){ return '<div class="kpi"><span class="l">'+esc(l)+'</span><span class="v'+(small?' sm':'')+'">'+esc(v)+'</span><span class="s t-'+(tone||'plain')+'">'+esc(s)+'</span></div>'; }
+function card(title,note,body,extra){ return '<section class="card"'+(extra||'')+'><div class="ch"><h2>'+esc(title)+'</h2>'+(note?'<span class="note">'+esc(note)+'</span>':'')+'</div>'+body+'</section>'; }
+var BARC={crit:'var(--crit)',warn:'var(--warn)',ok:'var(--accent)'};
+function bars(list){ return '<div class="bars">'+list.map(function(b){ return '<div class="bar"><span class="bl" title="'+esc(b[0])+'">'+esc(b[0])+'</span><div class="track"><div class="fill" style="width:'+Math.max(3,Math.min(100,b[1]))+'%;background:'+BARC[b[3]||'ok']+'"></div></div><span class="bv">'+esc(b[2])+'</span></div>'; }).join('')+'</div>'; }
+function table(cols,rows){ return '<div class="tablewrap"><table><thead><tr>'+cols.map(function(c){return '<th scope="col">'+esc(c)+'</th>';}).join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'; }
+function mcell(x){ return '<td><button class="mlink" data-act="pick" data-v="'+esc(x.id)+'"><b>'+esc(x.id)+' · '+esc(x.name)+'</b><span>Open machine view</span></button></td>'; }
+function frow(x,cells){ return '<tr'+(S.scope==='machine'&&x.id===S.mid?' class="sel"':'')+'>'+mcell(x)+cells.map(function(c){return '<td>'+c+'</td>';}).join('')+'</tr>'; }
+function cmpRow(label,mine,med,worseIfHigher,unit){
+  var gap=r1(mine-med), worse= worseIfHigher? gap>0 : gap<0;
+  var tone= gap===0?'plain': worse? (Math.abs(gap)>=Math.abs(med)*0.25?'crit':'warn') : 'ok';
+  var txt= gap===0?'On median' : (gap>0?'+':'')+gap+unit+(worse?' worse':' better');
+  return '<tr><td><b>'+esc(label)+'</b></td><td>'+esc(mine+unit)+'</td><td>'+esc(med+unit)+'</td><td>'+chip(txt,tone)+'</td></tr>';
+}
+function actBtn(type,x,label,text){
+  var q=queued(type,x.id);
+  return '<button class="btn small" data-act="add" data-type="'+type+'" data-mid="'+esc(x.id)+'" data-text="'+esc(text)+'"'+(q?' disabled':'')+'>'+esc(q?'Queued':label)+'</button>';
+}
+function insights(title,see,iss,act){
+  function ps(a,c){ return a.map(function(s){return '<p>'+esc(s)+'</p>';}).join(''); }
+  return '<section class="card ins"><h2>'+esc(title)+'</h2><div><h3 class="see">What we see</h3>'+ps(see)+'</div><div><h3 class="iss">Issues to watch</h3>'+ps(iss.length?iss:['Nothing above threshold.'])+'</div><div><h3 class="act">Recommended actions</h3>'+ps(act)+'</div></section>';
+}
+function handoff(){
+  var n=S.actions.filter(function(a){return a.status!=='Done';}).length;
+  return '<section class="handoff"><h2>Hand off to existing modules</h2><p>Machine Intelligence reads from the current pipeline and writes actions back into it. '+n+' action'+(n===1?'':'s')+' queued.</p>'+
+    '<button class="pri" data-act="add" data-type="trigger" data-mid="'+esc(S.scope==='machine'?M().id:'FLEET')+'" data-text="Watch '+esc(LABEL[S.domain])+' signals for '+esc(S.scope==='machine'?M().id:'the fleet')+'">Create Vector Agent trigger</button>'+
+    (sample?'<button data-act="drawer">Ask Vector AI about this view</button>':'')+
+    '<button data-act="module" data-v="modelling">Open in Prescriptive AI</button>'+
+    '<button data-act="add" data-type="report" data-mid="'+esc(S.scope==='machine'?M().id:'FLEET')+'" data-text="'+esc(LABEL[S.domain])+' summary for '+esc(S.scope==='machine'?M().id:'the fleet')+'">Add to Reports</button></section>';
+}
+function queueCard(){
+  var open=S.actions.filter(function(a){return a.status!=='Done';});
+  var body= open.length? '<div class="queue">'+open.slice(0,6).map(function(a){ return '<div class="qi"><span class="qt">'+esc(a.text)+'</span><span class="qm">'+chip(a.domainLabel,'plain')+'<span>'+esc(new Date(a.at).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))+'</span><button class="btn small" data-act="done" data-v="'+esc(a.id)+'">Mark done</button></span></div>'; }).join('')+'</div>'
+    : '<p class="empty">No actions queued. Use the buttons in any domain to queue work for Vector Agents.</p>';
+  return card('Action queue', open.length? open.length+' open':'', body);
+}
+function chainFor(x){
+  var s=supply(x);
+  var steps=[['Predictive Maintenance',x.mode+'. Remaining useful life '+x.rul+' days.'],['Energy Optimization',(x.drift>0?'Drawing '+x.drift+'% above its own baseline':'Energy draw on baseline')+'; idle '+x.idle+'% of run time.'],['Supply Chain Optimization',x.spare+': '+x.stock+' on hand, '+x.lead+'-day lead time. '+s.label+'.'],['Asset Operations','OEE '+oee(x)+'%. Act in the '+x.window.toLowerCase()+' to avoid an unplanned stop.']];
+  return '<div class="chain">'+steps.map(function(st,i){return '<div class="step"><div class="sh"><span class="num">'+(i+1)+'</span><span class="dn">'+esc(st[0])+'</span></div><p>'+esc(st[1])+'</p></div>';}).join('')+'</div>';
+}
+function liveCard(x){
+  return card('Live signals','Simulated stream, refreshes every 3 s', '<div class="live">'+
+    [['vib','Vibration','mm/s'],['temp','Temperature','°C'],['kw','Power','kW']].map(function(s){ return '<div class="lv"><span class="ll">'+s[1]+'</span><span class="lval" data-lval="'+esc(x.id)+'|'+s[0]+'|'+s[2]+'"></span><div data-spark="'+esc(x.id)+'|'+s[0]+'"></div></div>'; }).join('')+'</div><span class="note" id="liveTime" style="font-size:12px;color:var(--muted)"></span>');
+}
+
+/* ---------- charts ---------- */
+function ganttSvg(f){
+  var W=760,rowH=30,top=26,left=200,H=top+f.length*rowH+10,maxD=Math.max(45,Math.max.apply(null,f.map(function(x){return x.rul;}))+5);
+  var sx=function(d){return left+(W-left-20)*d/maxD;};
+  var g='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Service timeline: remaining useful life for each machine">';
+  [0,7,14,21,30,45,60,90].filter(function(d){return d<=maxD;}).forEach(function(d){ g+='<line x1="'+sx(d)+'" y1="'+(top-6)+'" x2="'+sx(d)+'" y2="'+(H-6)+'" stroke="var(--line)"/><text x="'+sx(d)+'" y="14" font-size="11" fill="var(--muted)" text-anchor="middle">'+(d===0?'Today':d+'d')+'</text>'; });
+  f.forEach(function(x,i){ var y=top+i*rowH, t=rulT(x.rul), end=sx(x.rul), svc=sx(Math.max(0,x.rul-2));
+    g+='<text x="0" y="'+(y+18)+'" font-size="12" fill="var(--text)">'+esc(x.id+' '+x.name).slice(0,28)+'</text>';
+    g+='<rect x="'+left+'" y="'+(y+8)+'" width="'+Math.max(2,end-left)+'" height="12" rx="6" fill="'+BARC[t]+'" opacity=".85"/>';
+    g+='<rect x="'+(svc-5)+'" y="'+(y+9)+'" width="10" height="10" transform="rotate(45 '+svc+' '+(y+14)+')" fill="var(--text)"/>';
+  });
+  return g+'</svg>';
+}
+function energySvg(list,hours){
+  var W=760,H=220,left=36,bottom=24,top=10,bw=(W-left-10)/24;
+  var start=Math.round((24-hours)/2)+2; if(start<0) start=0;
+  var data=[]; for(var h=0;h<24;h++){ var on=h>=start && h<start+hours; var prod=0,idle=0,off=0;
+    list.forEach(function(x){ if(on){ var shape=0.85+0.15*Math.sin((h-start)/Math.max(1,hours)*Math.PI); prod+=x.kw*(1-x.idle/100)*shape; idle+=x.kw*x.idle/100; } else { off+=x.kw*0.12; } });
+    data.push([prod,idle,off]); }
+  var mx=Math.max.apply(null,data.map(function(d){return d[0]+d[1]+d[2];}))||1;
+  var sy=function(v){return (H-bottom-top)*v/mx;};
+  var g='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="24-hour load profile split into productive, idle and off-shift load">';
+  [0,0.5,1].forEach(function(f){ var y=H-bottom-sy(mx*f); g+='<line x1="'+left+'" x2="'+W+'" y1="'+y+'" y2="'+y+'" stroke="var(--line)"/><text x="'+(left-6)+'" y="'+(y+4)+'" font-size="10" fill="var(--muted)" text-anchor="end">'+Math.round(mx*f)+'</text>'; });
+  data.forEach(function(d,h){ var x=left+h*bw+2, y=H-bottom;
+    [[d[2],'var(--line)'],[d[0],'var(--accent)'],[d[1],'var(--crit)']].forEach(function(p){ var hh=sy(p[0]); if(hh>0){ y-=hh; g+='<rect x="'+x+'" y="'+y+'" width="'+(bw-4)+'" height="'+hh+'" fill="'+p[1]+'"/>'; } });
+    if(h%3===0) g+='<text x="'+(x+bw/2-2)+'" y="'+(H-6)+'" font-size="10" fill="var(--muted)" text-anchor="middle">'+String(h).padStart(2,'0')+':00</text>'; });
+  return g+'</svg><div class="legend"><span><i style="background:var(--accent)"></i>Productive load</span><span><i style="background:var(--crit)"></i>Idle load</span><span><i style="background:var(--line)"></i>Off-shift base load</span><span>kW</span></div>';
+}
+function dumbbellSvg(f){
+  var W=760,rowH=30,top=26,left=200,H=top+f.length*rowH+10,maxD=Math.max(30,Math.max.apply(null,f.map(function(x){return Math.max(x.rul,x.lead);}))+5);
+  var sx=function(d){return left+(W-left-20)*d/maxD;};
+  var g='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Spare lead time compared with remaining useful life per machine">';
+  [0,10,20,30,60,90].filter(function(d){return d<=maxD;}).forEach(function(d){ g+='<line x1="'+sx(d)+'" y1="'+(top-6)+'" x2="'+sx(d)+'" y2="'+(H-6)+'" stroke="var(--line)"/><text x="'+sx(d)+'" y="14" font-size="11" fill="var(--muted)" text-anchor="middle">'+d+'d</text>'; });
+  f.forEach(function(x,i){ var y=top+i*rowH+14, bad=x.stock===0&&x.lead>=x.rul, c=bad?'var(--crit)':'var(--accent)';
+    g+='<text x="0" y="'+(y+4)+'" font-size="12" fill="var(--text)">'+esc(x.id+' '+x.spare).slice(0,28)+'</text>';
+    g+='<line x1="'+sx(Math.min(x.lead,x.rul))+'" x2="'+sx(Math.max(x.lead,x.rul))+'" y1="'+y+'" y2="'+y+'" stroke="'+c+'" stroke-width="3"/>';
+    g+='<circle cx="'+sx(x.rul)+'" cy="'+y+'" r="6" fill="var(--card)" stroke="var(--text)" stroke-width="2"/>';
+    g+='<circle cx="'+sx(x.lead)+'" cy="'+y+'" r="6" fill="'+c+'"/>';
+  });
+  return g+'</svg><div class="legend"><span><i style="background:var(--accent);border-radius:999px"></i>Spare lead time</span><span><i style="background:var(--card);border:2px solid var(--text);border-radius:999px"></i>Remaining useful life</span><span><i style="background:var(--crit);border-radius:999px"></i>Spare arrives after predicted failure (none on hand)</span></div>';
+}
+function lossSvg(f){
+  var W=760,rowH=28,top=8,left=200,H=top+f.length*rowH+8, span=W-left-60;
+  var g='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="OEE and losses by machine">';
+  f.forEach(function(x,i){ var y=top+i*rowH, aL=100-x.a, pL=x.a*(100-x.p)/100, qL=x.a*x.p*(100-x.q)/10000, o=oee(x), xx=left;
+    g+='<text x="0" y="'+(y+15)+'" font-size="12" fill="var(--text)">'+esc(x.id+' '+x.name).slice(0,28)+'</text>';
+    [[o,'var(--accent)'],[qL,'var(--muted)'],[pL,'var(--warn)'],[aL,'var(--crit)']].forEach(function(s){ var w=span*s[0]/100; g+='<rect x="'+xx+'" y="'+(y+5)+'" width="'+Math.max(0,w)+'" height="14" fill="'+s[1]+'"/>'; xx+=w; });
+    g+='<text x="'+(W-4)+'" y="'+(y+16)+'" font-size="12" font-weight="600" fill="var(--text)" text-anchor="end">'+o+'%</text>';
+  });
+  return g+'</svg><div class="legend"><span><i style="background:var(--accent)"></i>OEE</span><span><i style="background:var(--crit)"></i>Availability loss</span><span><i style="background:var(--warn)"></i>Performance loss</span><span><i style="background:var(--muted)"></i>Quality loss</span></div>';
+}
+
+/* ---------- views ---------- */
+function header(title,sub){
+  return '<div class="top"><div><div class="crumb">Home / Machine Intelligence / '+esc(LABEL[S.domain])+'</div><h1>'+esc(title)+'</h1><p class="sub">'+esc(sub)+'</p></div>'+
+    '<div class="toolbar"><span class="pill"><span class="dot" aria-hidden="true"></span><span id="liveTime2">Live</span></span><span class="pill">'+esc(S.fleet?'Imported fleet':'Sample fleet')+' · '+F().length+' machines</span><button class="btn" data-act="settings">Settings</button></div></div>'+
+    '<div class="scopebar"><div class="seg2" role="group" aria-label="Scope"><button data-act="scope" data-v="fleet" aria-pressed="'+(S.scope==='fleet')+'">Factory fleet</button><button data-act="scope" data-v="machine" aria-pressed="'+(S.scope==='machine')+'">One machine</button></div>'+
+    '<label for="msel">Machine</label><select id="msel">'+F().map(function(x){return '<option value="'+esc(x.id)+'"'+(x.id===S.mid?' selected':'')+'>'+esc(x.id+' · '+x.name)+'</option>';}).join('')+'</select>'+
+    (S.scope==='machine'?'<span class="note" style="font-size:12px;color:var(--muted)">Compared against the fleet median</span>':'<span class="note" style="font-size:12px;color:var(--muted)">Pick a machine to compare it with the fleet</span>')+'</div>'+
+    '<div class="tabs" role="tablist" aria-label="Intelligence domains">'+DOMAINS.map(function(d){return '<button class="tab" role="tab" aria-selected="'+(d===S.domain)+'" data-act="domain" data-v="'+d+'">'+esc(LABEL[d])+'</button>';}).join('')+'</div>'+
+    '<div class="signals"><b>Signals in</b>'+esc(SIG[S.domain])+'</div>';
+}
+
+function viewFleet(){
+  var A=agg(), f=A.f, d=S.domain, st=S.settings, out='', main='', side='';
+  if(d==='overview'){
+    out+=header('Machine Intelligence · factory fleet','Four intelligence domains across every connected machine. Start here, then open a domain or a single machine.');
+    out+='<div class="kpis">'+kpi('Predictive Maintenance index',A.pmIdx+'/100',A.atRisk.length+' machines at elevated risk',idxT(A.pmIdx))+kpi('Energy Optimization index',A.enIdx+'/100',A.idleShare+'% of connected load is idle',idxT(A.enIdx))+kpi('Supply Chain index',A.scIdx+'/100',A.covered+' of '+f.length+' critical spares cover remaining life',idxT(A.scIdx))+kpi('Asset Operations index',A.opIdx+'/100','Fleet mean OEE '+A.meanOee+'%',idxT(A.opIdx))+'</div>';
+    out+=card('Top cross-domain risk · '+A.top.id+' '+A.top.name,'One root cause traced through all four domains',chainFor(A.top)+'<div class="toolbar"><button class="btn small" data-act="pick" data-v="'+esc(A.top.id)+'">Open '+esc(A.top.id)+'</button>'+actBtn('service',A.top,'Schedule service','Service '+A.top.id+' '+A.top.name+' in the '+A.top.window.toLowerCase())+actBtn('expedite',A.top,'Expedite spare','Expedite '+A.top.spare+' for '+A.top.id)+'</div>');
+    main+=card('Fleet matrix','Every machine across four domains', table(['Machine','Maintenance (RUL)','Energy (idle)','Spares','OEE'],A.byRisk.map(function(x){var s=supply(x);return frow(x,[chip(x.rul+' days',rulT(x.rul)),chip(x.idle+'%',idleT(x.idle)),chip(s.label,s.tone),chip(oee(x)+'%',oeeT(oee(x)))]);})));
+    main+=card('Machines needing attention','Ranked by failure risk',bars(A.byRisk.map(function(x){return [x.id+' '+x.name,x.risk*100,pct(x.risk),riskT(x.risk)];})));
+    side+=insights('Fleet insights',[A.atRisk.length+' of '+f.length+' machines show elevated failure risk; '+A.top.id+' '+A.top.name+' leads at '+pct(A.top.risk)+'.','The fleet idles '+A.idleShare+'% of connected load, about '+A.idleKwhDay+' kWh per production day ('+eur(A.idleCost)+' a year at your tariff).','Fleet OEE averages '+A.meanOee+'%; '+A.bott.id+' '+A.bott.name+' is lowest at '+oee(A.bott)+'%.'],
+      f.filter(function(x){return supply(x).tone!=='ok';}).map(function(x){return x.id+': '+x.spare+', '+supply(x).label.toLowerCase()+' ('+x.stock+' on hand, '+x.lead+'-day lead, '+x.rul+'-day remaining life).';}),
+      ['Expedite '+A.top.spare+' and service '+A.top.id+' in the '+A.top.window.toLowerCase()+'.','Put idle-heavy machines ('+f.filter(function(x){return x.idle>=22;}).map(function(x){return x.id;}).join(', ')+') on auto-standby between batches: about '+eur(A.recoverable)+' a year.','Review '+A.bott.id+' in Prescriptive AI to recover availability on the line.']);
+    side+=queueCard()+handoff();
+  } else if(d==='pm'){
+    var soon=f.filter(function(x){return x.rul<=14;});
+    out+=header('Predictive Maintenance · factory fleet','Failure risk and remaining useful life for every machine, so maintenance is planned as a fleet rather than one asset at a time.');
+    out+='<div class="kpis">'+kpi('Machines at elevated risk',A.atRisk.length+' / '+f.length,'Failure risk '+Math.round((crit()-0.2)*100)+'% or higher',A.atRisk.length?'warn':'ok')+kpi('Earliest remaining life',Math.min.apply(null,f.map(function(x){return x.rul;}))+' days',A.byRisk[0].id+' '+A.byRisk[0].name,rulT(A.byRisk[0].rul))+kpi('Service needed within 14 days',soon.length,soon.map(function(x){return x.id;}).join(', ')||'None',soon.length?'crit':'ok')+kpi('Fleet median remaining life',median(f.map(function(x){return x.rul;}))+' days','Across '+f.length+' machines','plain')+'</div>';
+    main+=card('Service timeline','Bar = remaining useful life · diamond = latest service date','<div class="svgwrap">'+ganttSvg(A.byRisk)+'</div>');
+    main+=card('Maintenance plan','Queue service directly to Vector Agents',table(['Machine','Failure risk','Remaining life','Leading failure mode','Window',''],A.byRisk.map(function(x){return frow(x,[chip(pct(x.risk),riskT(x.risk)),chip(x.rul+' days',rulT(x.rul)),esc(x.mode),esc(x.window),actBtn('service',x,'Schedule','Service '+x.id+' '+x.name+' in the '+x.window.toLowerCase())]);})));
+    side+=insights('Fleet insights',[A.top.id+' shows '+A.top.mode.toLowerCase()+'; '+A.top.rul+' days of remaining life.',soon.length>1? soon.length+' machines need service inside 14 days and can share one planned stop.' : 'Service demand is spread out; no shared stop needed.'],
+      soon.map(function(x){return x.id+' '+x.name+': '+x.mode+'.';}),
+      soon.map(function(x){return 'Book '+x.id+' into the '+x.window.toLowerCase()+'.';}).concat(['Create a Vector Agent trigger for any machine crossing '+S.settings.risk+'% failure risk.']));
+    side+=handoff();
+  } else if(d==='energy'){
+    var drifting=f.filter(function(x){return x.drift>=5;}), byKw=f.slice().sort(function(a,b){return b.kw-a.kw;});
+    out+=header('Energy Optimization · factory fleet','Where the factory’s energy goes, how much is spent idling, and which machines are drawing more than their own baseline.');
+    out+='<div class="kpis">'+kpi('Connected load',A.totalKw+' kW','Average during production','plain')+kpi('Idle share',A.idleShare+'%',A.idleKwhDay+' kWh per production day',idleT(A.idleShare))+kpi('Idle cost per year',eur(A.idleCost),'At €'+st.tariff+'/kWh, '+st.hours+' h × '+st.days+' days','warn')+kpi('Recoverable with standby',eur(A.recoverable),st.recover+'% of idle energy','ok')+'</div>';
+    main+=card('24-hour load profile','Fleet, production window of '+st.hours+' hours','<div class="svgwrap">'+energySvg(f,st.hours)+'</div>');
+    main+=card('Energy profile by machine','Standby rules are queued to Vector Agents',table(['Machine','Avg load','Idle share','Intensity','Drift vs baseline','Idle cost / yr',''],byKw.map(function(x){var c=x.kw*x.idle/100*st.hours*st.days*st.tariff;return frow(x,[esc(x.kw+' kW'),chip(x.idle+'%',idleT(x.idle)),esc(x.unit),chip('+'+x.drift+'%',driftT(x.drift)),esc(eur(c)),x.idle>=20?actBtn('standby',x,'Add standby rule','Auto-standby rule for '+x.id+' '+x.name):'']);})));
+    side+=insights('Fleet insights',[byKw[0].id+' '+byKw[0].name+' is the largest single load at '+byKw[0].kw+' kW.','Idle running costs '+eur(A.idleCost)+' a year; standby could recover about '+eur(A.recoverable)+'.'],
+      drifting.map(function(x){return x.id+' draws '+x.drift+'% above its baseline; its failure risk is '+pct(x.risk)+'.';}),
+      ['Add standby rules for '+f.filter(function(x){return x.idle>=20;}).map(function(x){return x.id;}).join(', ')+'.','Treat energy drift as an early maintenance signal and link it to Predictive Maintenance.']);
+    side+=handoff();
+  } else if(d==='supply'){
+    var critL=f.filter(function(x){return supply(x).tone==='crit';}), warnL=f.filter(function(x){return supply(x).tone==='warn';}), byGap=f.slice().sort(function(a,b){return (b.lead-b.rul)-(a.lead-a.rul);});
+    out+=header('Supply Chain Optimization · factory fleet','Critical spares checked against each machine’s remaining useful life, so parts arrive before the failure does.');
+    out+='<div class="kpis">'+kpi('Critical spares tracked',f.length,'One per machine','plain')+kpi('Stock-out risks',critL.length,critL.map(function(x){return x.id;}).join(', ')||'None',critL.length?'crit':'ok')+kpi('Orders due this week',warnL.length,warnL.map(function(x){return x.id;}).join(', ')||'None',warnL.length?'warn':'ok')+kpi('Spares covering remaining life',A.covered+' / '+f.length,'On hand, on order, or lead time shorter than remaining life',idxT(A.scIdx))+'</div>';
+    main+=card('Lead time vs remaining useful life','Sorted by largest gap','<div class="svgwrap">'+dumbbellSvg(byGap)+'</div>');
+    main+=card('Spares readiness','Purchase actions are queued to Vector Agents',table(['Machine','Critical spare','On hand','Lead time','Remaining life','Status',''],byGap.map(function(x){var s=supply(x);var b=s.tone==='crit'?actBtn('expedite',x,'Expedite','Expedite '+x.spare+' for '+x.id):s.tone==='warn'?actBtn('po',x,'Raise PO','Raise PO for '+x.spare+' ('+x.id+')'):'';return frow(x,[esc(x.spare),chip(x.stock,x.stock===0?'warn':'plain'),esc(x.lead+' days'),chip(x.rul+' days',rulT(x.rul)),chip(s.label,s.tone),b]);})));
+    side+=insights('Fleet insights',[critL.length+' spare'+(critL.length===1?'':'s')+' cannot arrive before the predicted failure at current lead times.','Ordering is driven by each machine’s remaining life rather than a fixed reorder point.'],
+      critL.concat(warnL).map(function(x){return x.id+': '+x.spare+', '+x.lead+'-day lead time against '+x.rul+' days of remaining life.';}),
+      critL.map(function(x){return 'Expedite '+x.spare+' for '+x.id+' or source an alternative supplier.';}).concat(warnL.map(function(x){return 'Raise a PO for '+x.spare+' ('+x.id+') this week.';})).concat(critL.length+warnL.length?[]:['No purchasing action needed.']));
+    side+=handoff();
+  } else {
+    var byO=f.slice().sort(function(a,b){return oee(a)-oee(b);});
+    var reasons={}; f.forEach(function(x){ reasons[x.loss]=(reasons[x.loss]||0)+(100-oee(x)); });
+    var rl=Object.keys(reasons).map(function(k){return [k,reasons[k]];}).sort(function(a,b){return b[1]-a[1];}); var rmax=rl.length?rl[0][1]:1;
+    out+=header('Asset Operations Optimization · factory fleet','Availability, performance and quality for every machine, showing where output is lost and why.');
+    out+='<div class="kpis">'+kpi('Fleet mean OEE',A.meanOee+'%','Target '+st.oee+'%',oeeT(A.meanOee))+kpi('Lowest OEE',A.bott.id,A.bott.name+' · '+oee(A.bott)+'%',oeeT(oee(A.bott)))+kpi('Mean availability',Math.round(mean(f.map(function(x){return x.a;})))+'%','Across '+f.length+' machines','plain')+kpi('Biggest loss reason',rl[0][0],'Largest share of lost OEE points','warn',true)+'</div>';
+    main+=card('OEE and losses by machine','Lowest OEE first','<div class="svgwrap">'+lossSvg(byO)+'</div>');
+    main+=card('Loss reasons','Lost OEE points, summed across the fleet',bars(rl.map(function(r){return [r[0],r[1]/rmax*100,r1(r[1])+' pts','warn'];})));
+    main+=card('OEE breakdown','',table(['Machine','Availability','Performance','Quality','OEE','Top loss'],byO.map(function(x){return frow(x,[esc(x.a+'%'),esc(x.p+'%'),esc(x.q+'%'),chip(oee(x)+'%',oeeT(oee(x))),esc(x.loss)]);})));
+    side+=insights('Fleet insights',[A.bott.id+' '+A.bott.name+' has the lowest OEE at '+oee(A.bott)+'%.','Below target: '+(byO.filter(function(x){return oee(x)<st.oee;}).map(function(x){return x.id;}).join(', ')||'none')+'.'],
+      byO.filter(function(x){return oee(x)<st.oee-5;}).map(function(x){return x.id+': availability '+x.a+'%, main loss '+x.loss.toLowerCase()+'.';}),
+      ['Fix the maintenance risk on '+A.top.id+' first; it is also an availability loss.','Use Prescriptive AI to test rebalancing the line around '+A.bott.id+'.']);
+    side+=handoff();
+  }
+  return out+'<div class="cols"><div class="colmain">'+main+'</div><div class="colside">'+side+'</div></div>';
+}
+
+function viewMachine(){
+  var A=agg(), f=A.f, x=M(), d=S.domain, st=S.settings, sp=supply(x), out='', main='', side='';
+  var med=function(k){return median(f.map(function(y){return y[k];}));};
+  var rank=function(fn,desc){var s=f.slice().sort(function(a,b){return desc?fn(b)-fn(a):fn(a)-fn(b);});return s.findIndex(function(y){return y.id===x.id;})+1;};
+  var title=(d==='overview'?'Machine Intelligence':LABEL[d])+' · '+x.id+' '+x.name;
+  var cmpCols=['Metric','This machine','Fleet median','Gap'], rows=[];
+  if(d==='overview'){
+    out+=header(title,'One machine, four lenses. The chain shows how a single fault moves through maintenance, energy, spares and output.');
+    out+='<div class="kpis">'+kpi('Remaining useful life',x.rul+' days',x.mode,rulT(x.rul))+kpi('Energy drift','+'+x.drift+'%','Against this machine’s baseline',driftT(x.drift))+kpi('Critical spare',sp.label,x.spare,sp.tone,true)+kpi('OEE',oee(x)+'%','Fleet rank '+rank(oee,true)+' of '+f.length,oeeT(oee(x)))+'</div>';
+    out+=card('Cross-domain chain · '+x.id,'',chainFor(x));
+    rows=[cmpRow('Failure risk',Math.round(x.risk*100),Math.round(med('risk')*100),true,'%'),cmpRow('Remaining useful life',x.rul,med('rul'),false,' d'),cmpRow('Idle share',x.idle,med('idle'),true,'%'),cmpRow('Spare lead time',x.lead,med('lead'),true,' d'),cmpRow('OEE',oee(x),median(f.map(oee)),false,'%')];
+  } else if(d==='pm'){
+    out+=header(title,'Failure risk, remaining useful life and the recommended service window for this machine.');
+    out+='<div class="kpis">'+kpi('Failure risk',pct(x.risk),'Fleet rank '+rank(function(y){return y.risk;},true)+' of '+f.length,riskT(x.risk))+kpi('Remaining useful life',x.rul+' days','Fleet median '+med('rul')+' days',rulT(x.rul))+kpi('Leading failure mode',x.mode,'From sensor patterns','plain',true)+kpi('Recommended window',x.window,'Aligned with the production plan','plain',true)+'</div>';
+    rows=[cmpRow('Failure risk',Math.round(x.risk*100),Math.round(med('risk')*100),true,'%'),cmpRow('Remaining useful life',x.rul,med('rul'),false,' d'),cmpRow('Energy drift',x.drift,med('drift'),true,'%')];
+  } else if(d==='energy'){
+    var ic=x.kw*x.idle/100*st.hours*st.days*st.tariff;
+    out+=header(title,'Load, idle running and drift against this machine’s own baseline.');
+    out+='<div class="kpis">'+kpi('Average load',x.kw+' kW','Fleet rank '+rank(function(y){return y.kw;},true)+' of '+f.length,'plain')+kpi('Idle share',x.idle+'%',Math.round(x.kw*x.idle/100*st.hours)+' kWh idle per day',idleT(x.idle))+kpi('Idle cost per year',eur(ic),'Recoverable '+eur(ic*st.recover/100),'warn')+kpi('Drift vs baseline','+'+x.drift+'%',x.drift>=5?'Check maintenance risk':'Within normal range',driftT(x.drift))+'</div>';
+    main+=card('24-hour load profile · '+x.id,'','<div class="svgwrap">'+energySvg([x],st.hours)+'</div>');
+    rows=[cmpRow('Average load',x.kw,med('kw'),true,' kW'),cmpRow('Idle share',x.idle,med('idle'),true,'%'),cmpRow('Drift vs baseline',x.drift,med('drift'),true,'%')];
+  } else if(d==='supply'){
+    out+=header(title,'Is the critical spare for this machine on the shelf before its predicted failure?');
+    out+='<div class="kpis">'+kpi('Critical spare',x.spare,'Linked to '+x.mode.toLowerCase(),'plain',true)+kpi('On hand',x.stock,x.stock===0?'None in stores':'In stores',x.stock===0?'warn':'ok')+kpi('Lead time vs remaining life',x.lead+'d / '+x.rul+'d',x.lead>=x.rul?'Arrives after predicted failure':'Arrives in time',x.lead>=x.rul?'crit':'ok')+kpi('Status',sp.label,'Driven by remaining life, not a reorder point',sp.tone,true)+'</div>';
+    rows=[cmpRow('On hand',x.stock,med('stock'),false,''),cmpRow('Lead time',x.lead,med('lead'),true,' d'),cmpRow('Remaining useful life',x.rul,med('rul'),false,' d')];
+  } else {
+    out+=header(title,'Availability, performance and quality for this machine, and where its time is lost.');
+    out+='<div class="kpis">'+kpi('OEE',oee(x)+'%','Target '+st.oee+'%',oeeT(oee(x)))+kpi('Availability',x.a+'%','Top loss: '+x.loss,x.a<88?'warn':'ok')+kpi('Performance',x.p+'%','Actual against ideal cycle time',x.p<88?'warn':'ok')+kpi('Quality',x.q+'%','Good parts first time',x.q<97?'warn':'ok')+'</div>';
+    main+=card('OEE and losses · '+x.id,'','<div class="svgwrap">'+lossSvg([x])+'</div>');
+    rows=[cmpRow('Availability',x.a,med('a'),false,'%'),cmpRow('Performance',x.p,med('p'),false,'%'),cmpRow('Quality',x.q,med('q'),false,'%'),cmpRow('OEE',oee(x),median(f.map(oee)),false,'%')];
+  }
+  main = liveCard(x) + main;
+  main+=card('This machine vs the fleet','Fleet median across '+f.length+' machines',table(cmpCols,rows));
+  main+=card('Machine health across the four domains','Score 0–100',bars(scores(x).map(function(s){return [s[0],s[1],s[1],idxT(s[1])];})));
+  var iss=[]; if(x.risk>=crit()-0.2) iss.push('Failure risk '+pct(x.risk)+'; service within '+x.rul+' days.'); if(sp.tone!=='ok') iss.push(x.spare+': '+sp.label.toLowerCase()+' ('+x.stock+' on hand, '+x.lead+'-day lead time).'); if(x.drift>=5) iss.push('Energy drift of '+x.drift+'% points to the same fault.'); if(oee(x)<st.oee) iss.push('OEE '+oee(x)+'% is below the '+st.oee+'% target.');
+  side+=insights('Machine insights',[x.id+' '+x.name+': '+x.mode.toLowerCase()+', '+x.rul+' days of remaining life.','Energy '+(x.drift>0?x.drift+'% above its baseline':'on baseline')+'; idle '+x.idle+'% of run time.','OEE '+oee(x)+'% against a fleet median of '+median(f.map(oee))+'%.'],iss,
+    [sp.tone==='crit'?'Expedite '+x.spare+' today.':sp.tone==='warn'?'Order '+x.spare+' this week.':'Spare is covered; no order needed.','Schedule service in the '+x.window.toLowerCase()+'.','Create a Vector Agent trigger to watch this machine daily.']);
+  side+='<section class="card"><div class="ch"><h2>Queue for this machine</h2></div><div class="toolbar">'+actBtn('service',x,'Schedule service','Service '+x.id+' '+x.name+' in the '+x.window.toLowerCase())+(sp.tone==='crit'?actBtn('expedite',x,'Expedite spare','Expedite '+x.spare+' for '+x.id):sp.tone==='warn'?actBtn('po',x,'Raise PO','Raise PO for '+x.spare+' ('+x.id+')'):'')+(x.idle>=20?actBtn('standby',x,'Add standby rule','Auto-standby rule for '+x.id+' '+x.name):'')+'</div></section>';
+  side+=handoff();
+  return out+'<div class="cols"><div class="colmain">'+main+'</div><div class="colside">'+side+'</div></div>';
+}
+
+function viewModule(key){
+  var m=MODULES[key];
+  return '<div class="modpage" style="display:flex;flex-direction:column;gap:16px"><div class="top"><div><div class="crumb">Home / '+esc(m.t)+'</div><h1>'+esc(m.t)+'</h1><p class="sub">'+esc(m.d)+'</p></div><span class="pill">Existing module · unchanged</span></div>'+
+    card('This module runs as it does today','','<p>Its routes, data and behaviour are not changed by the Machine Intelligence layer. Open it in the DataPX1 platform as usual.</p>')+
+    card('How Machine Intelligence uses it','','<p>'+esc(m.u)+'</p><div class="toolbar"><button class="btn primary" data-act="nav-oem" data-v="overview">Go to Machine Intelligence</button></div>')+'</div>';
+}
+
+/* ---------- render ---------- */
+function renderNav(){
+  var html=''; NAV.forEach(function(g){ html+='<div class="navgroup"><div class="gh"><span class="n'+(g.hi?' hi':'')+'">'+g.n+'</span><span class="t">'+esc(g.t)+'</span></div>';
+    g.items.forEach(function(it){ var on= it[0]==='oem'? (S.page==='oem'&&S.domain===it[1]) : (S.page==='module'&&S.module===it[1]);
+      var label= it[0]==='oem'? NAVLABEL[it[1]] : MODULES[it[1]].t;
+      html+='<button class="navitem" data-act="'+(it[0]==='oem'?'nav-oem':'module')+'" data-v="'+it[1]+'"'+(on?' aria-current="page"':'')+'><span>'+esc(label)+'</span>'+(it[0]==='oem'?'<span class="new">NEW</span>':'')+'</button>'; });
+    html+='</div>'; });
+  document.getElementById('navwrap').innerHTML=html;
+  document.querySelectorAll('#sideSeg button').forEach(function(b){ b.setAttribute('aria-pressed', String(b.getAttribute('data-v')===S.scope)); });
+  document.getElementById('scopeCap').textContent= S.scope==='machine'? 'Viewing '+M().id+' '+M().name+' against the fleet' : 'Viewing all '+F().length+' machines';
+  var adm=document.querySelector('.sidefoot [data-v="admin"]'); if(adm){ if(S.page==='module'&&S.module==='admin') adm.setAttribute('aria-current','page'); else adm.removeAttribute('aria-current'); }
+}
+function render(){
+  renderNav();
+  var main=document.getElementById('main');
+  main.innerHTML = S.page==='module' ? viewModule(S.module) : (S.scope==='machine'? viewMachine() : viewFleet());
+  var sel=document.getElementById('msel'); if(sel) sel.addEventListener('change',function(){ S.mid=sel.value; S.scope='machine'; save(); render(); });
+  updateLive();
+  var lt2=document.getElementById('liveTime2'); if(lt2) lt2.textContent='Live';
+  renderSugs();
+}
+
+/* ---------- actions ---------- */
+function toast(t){ var el=document.getElementById('toast'); el.textContent=t; el.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(function(){el.classList.remove('on');},2600); }
+function addAction(type,mid,text){
+  if(type!=='trigger'&&type!=='report'&&queued(type,mid)) return;
+  S.actions.unshift({id:'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),type:type,mid:mid,text:text,domain:S.domain,domainLabel:LABEL[S.domain],at:Date.now(),status:'Queued'});
+  S.actions=S.actions.slice(0,60); save(); render();
+  toast(type==='report'?'Added to Reports queue':'Queued for Vector Agents');
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-act]'); if(!b||b.disabled) return;
+  var a=b.getAttribute('data-act'), v=b.getAttribute('data-v');
+  if(a==='scope'){ S.scope=v; if(S.page!=='oem') S.page='oem'; save(); render(); }
+  else if(a==='domain'||a==='nav-oem'){ S.page='oem'; S.domain=v; save(); render(); closeMenu(); document.getElementById('main').focus({preventScroll:true}); window.scrollTo(0,0); }
+  else if(a==='module'){ S.page='module'; S.module=v; render(); closeMenu(); window.scrollTo(0,0); }
+  else if(a==='pick'){ S.page='oem'; S.scope='machine'; S.mid=v; save(); render(); window.scrollTo(0,0); }
+  else if(a==='add'){ addAction(b.getAttribute('data-type'),b.getAttribute('data-mid'),b.getAttribute('data-text')); }
+  else if(a==='done'){ var it=S.actions.find(function(x){return x.id===v;}); if(it){ it.status='Done'; save(); render(); toast('Marked done'); } }
+  else if(a==='settings'){ openSettings(); }
+  else if(a==='drawer'){ openDrawer(); }
+  else if(a==='drawer-close'){ closeDrawer(); }
+});
+var menuBtn=document.getElementById('menuBtn');
+menuBtn.addEventListener('click',function(){ var s=document.getElementById('side'); var open=s.classList.toggle('closed')===false; menuBtn.setAttribute('aria-expanded',String(open)); });
+function closeMenu(){ document.getElementById('side').classList.add('closed'); menuBtn.setAttribute('aria-expanded','false'); }
+
+/* ---------- settings + CSV ---------- */
+var dlg=document.getElementById('settingsDlg');
+function openSettings(){
+  var st=S.settings; ['risk','oee','tariff','hours','days','recover'].forEach(function(k){ document.getElementById('s-'+k).value=st[k]; });
+  document.getElementById('dataNote').textContent=S.fleet?'Imported fleet · '+S.fleet.length+' machines':'Sample fleet · '+SAMPLE.length+' machines';
+  document.getElementById('csvErr').textContent='';
+  if(dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
+}
+document.getElementById('setCancel').addEventListener('click',function(){ dlg.close(); });
+document.getElementById('setSave').addEventListener('click',function(){
+  var lim={risk:[10,95],oee:[40,99],tariff:[0.01,2],hours:[1,24],days:[1,365],recover:[0,100]}, ns={};
+  for(var k in lim){ var n=parseFloat(document.getElementById('s-'+k).value); if(isNaN(n)){ document.getElementById('csvErr').textContent='Enter a number for every setting.'; return; } ns[k]=Math.min(lim[k][1],Math.max(lim[k][0],n)); }
+  S.settings=ns; save(); dlg.close(); render(); toast('Settings saved');
+});
+var COLS=['id','name','risk','rul','mode','window','kw','idle','unit','drift','spare','stock','lead','a','p','q','loss'];
+var NUM=['risk','rul','kw','idle','drift','stock','lead','a','p','q'];
+function csvCell(v){ v=String(v); return /[",\n]/.test(v)? '"'+v.replace(/"/g,'""')+'"' : v; }
+function toCSV(f){ return COLS.join(',')+'\n'+f.map(function(x){return COLS.map(function(c){return csvCell(x[c]);}).join(',');}).join('\n')+'\n'; }
+function parseCSV(text){
+  var rows=[],row=[],cur='',q=false;
+  for(var i=0;i<text.length;i++){ var c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=c; }
+    else if(c==='"') q=true; else if(c===','){row.push(cur);cur='';} else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[i+1]==='\n') i++; row.push(cur);cur=''; if(row.some(function(s){return s.trim()!=='';})) rows.push(row); row=[]; } else cur+=c; }
+  if(cur!==''||row.length){ row.push(cur); if(row.some(function(s){return s.trim()!=='';})) rows.push(row); }
+  return rows;
+}
+document.getElementById('csvIn').addEventListener('change',function(ev){
+  var file=ev.target.files[0], err=document.getElementById('csvErr'); if(!file) return;
+  var rd=new FileReader();
+  rd.onload=function(){
+    try{
+      var rows=parseCSV(String(rd.result)); if(rows.length<2) throw new Error('The file has no data rows.');
+      var head=rows[0].map(function(h){return h.trim().toLowerCase();});
+      var miss=COLS.filter(function(c){return head.indexOf(c)<0;}); if(miss.length) throw new Error('Missing columns: '+miss.join(', ')+'.');
+      var out=rows.slice(1).map(function(r,ri){ var o={}; COLS.forEach(function(c){ var v=(r[head.indexOf(c)]||'').trim(); if(NUM.indexOf(c)>=0){ var n=parseFloat(v); if(isNaN(n)) throw new Error('Row '+(ri+2)+': '+c+' must be a number.'); o[c]=n; } else o[c]=v.slice(0,80); });
+        if(o.risk>1) o.risk=o.risk/100; if(!o.id) throw new Error('Row '+(ri+2)+': id is empty.'); return o; });
+      if(out.length>200) throw new Error('Import up to 200 machines at a time.');
+      S.fleet=out; S.mid=out[0].id; save(); seedLive(); dlg.close(); render(); toast('Imported '+out.length+' machines');
+    }catch(e){ err.textContent=e.message; }
+    ev.target.value='';
+  };
+  rd.readAsText(file);
+});
+var downloads=null;
+document.getElementById('exportBtn').addEventListener('click',function(){
+  var err=document.getElementById('csvErr');
+  if(!downloads){ err.textContent='Saving files is not available in this view.'; return; }
+  downloads.save({filename:'px1-oem-fleet.csv',data:toCSV(F())}).then(function(){ toast('Fleet CSV saved'); }).catch(function(e){ if(e&&e.code==='declined') return; err.textContent='The file could not be saved here.'; });
+});
+document.getElementById('resetBtn').addEventListener('click',function(){ S.fleet=null; S.mid='M-004'; save(); seedLive(); dlg.close(); render(); toast('Sample fleet restored'); });
+
+/* ---------- Vector AI (sample capability) ---------- */
+var sample=null, convo=[], busy=false, ctrl=null;
+var drawer=document.getElementById('drawer');
+function openDrawer(){ drawer.classList.add('open'); drawer.setAttribute('aria-hidden','false'); if(!convo.length) addMsg('a','Ask about the fleet or a machine. I can see the four domains, current settings and the action queue.'); setTimeout(function(){document.getElementById('q').focus();},50); }
+function closeDrawer(){ drawer.classList.remove('open'); drawer.setAttribute('aria-hidden','true'); if(ctrl) ctrl.abort(); }
+function addMsg(role,text){ var el=document.createElement('div'); el.className='msg '+(role==='u'?'u':'a'); el.textContent=text; document.getElementById('msgs').appendChild(el); el.scrollIntoView({block:'end'}); return el; }
+function renderSugs(){
+  var s=S.scope==='machine'? ['Why is '+M().id+' at risk?','What should we do first on '+M().id+'?','Compare '+M().id+' with the fleet'] : ['Which machine should we fix first?','Where can we save the most energy?','Which spares are at risk?'];
+  document.getElementById('sugs').innerHTML=s.map(function(t){return '<button type="button" data-sug="'+esc(t)+'">'+esc(t)+'</button>';}).join('');
+}
+document.getElementById('sugs').addEventListener('click',function(e){ var b=e.target.closest('[data-sug]'); if(b){ document.getElementById('q').value=b.getAttribute('data-sug'); ask(); } });
+function context(){
+  var A=agg();
+  return JSON.stringify({view:{scope:S.scope,domain:LABEL[S.domain],machine:S.scope==='machine'?M().id:null},settings:S.settings,
+    fleet:A.f.map(function(x){return {id:x.id,name:x.name,failureRisk:x.risk,rulDays:x.rul,failureMode:x.mode,serviceWindow:x.window,avgKw:x.kw,idlePct:x.idle,energyDriftPct:x.drift,criticalSpare:x.spare,onHand:x.stock,leadDays:x.lead,availability:x.a,performance:x.p,quality:x.q,oee:oee(x),topLoss:x.loss,spareStatus:supply(x).label};}),
+    totals:{connectedKw:A.totalKw,idleSharePct:A.idleShare,idleCostEurYear:Math.round(A.idleCost),recoverableEurYear:Math.round(A.recoverable),meanOee:A.meanOee},
+    openActions:S.actions.filter(function(a){return a.status!=='Done';}).map(function(a){return a.text;})});
+}
+function ask(){
+  var ta=document.getElementById('q'), q=ta.value.trim(); if(!q||busy||!sample) return;
+  ta.value=''; addMsg('u',q); convo.push({role:'user',content:q});
+  var el=addMsg('a','Thinking…'); busy=true; document.getElementById('sendBtn').disabled=true; ctrl=new AbortController();
+  var sys='You are Vector AI inside DataPX1 Machine Intelligence, helping a factory operations or maintenance lead. Answer using only the JSON data below, which covers four domains: predictive maintenance, energy optimization, supply chain (critical spares vs remaining useful life) and asset operations (OEE). Compare a single machine against the fleet when relevant and connect causes across domains. Be concise: short paragraphs or a few plain lines, no markdown headers, no tables. Use the numbers given; do not invent data. If something is not in the data, say so.\n\nDATA:\n'+context();
+  var msgs=[{role:'user',content:sys+'\n\nQUESTION: '+convo[0].content}];
+  for(var i=1;i<convo.length;i++) msgs.push(convo[i]);
+  sample(msgs,{signal:ctrl.signal,cache:false,onText:function(p){ el.textContent=p.text; el.scrollIntoView({block:'end'}); }})
+    .then(function(r){ el.textContent=r.text||el.textContent; convo.push({role:'assistant',content:el.textContent}); })
+    .catch(function(e){ if(e&&e.name==='AbortError') { el.textContent='Stopped.'; } else if(e&&e.code==='not_granted'){ el.textContent='Vector AI needs permission to answer. Allow it from the artifact’s permissions to use the assistant.'; } else if(e&&e.code==='rate_limited'){ el.textContent='Too many questions in a short time. Try again in a minute.'; } else { el.textContent='Vector AI could not answer this time.'; } convo.pop(); })
+    .then(function(){ busy=false; document.getElementById('sendBtn').disabled=false; });
+}
+document.getElementById('composer').addEventListener('submit',function(e){ e.preventDefault(); ask(); });
+document.getElementById('q').addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); ask(); } });
+document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&drawer.classList.contains('open')) closeDrawer(); });
+
+/* ---------- boot ---------- */
+if(!F().some(function(x){return x.id===S.mid;})) S.mid=F()[0].id;
+seedLive(); render(); setInterval(tick,3000);
+if(window.claude && typeof window.claude.use==='function'){
+  window.claude.use('sample').then(function(s){ if(s){ sample=s; document.getElementById('fab').hidden=false; render(); } }).catch(function(){});
+  window.claude.use('downloads').then(function(d){ downloads=d; }).catch(function(){});
+}
+})();
+</script>
+</body>
+</html>

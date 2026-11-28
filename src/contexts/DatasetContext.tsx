@@ -206,6 +206,9 @@ export const DATASET_SCOPED_ROUTES = [
   "/dashboard",
   "/data-modelling",
   "/reports",
+  "/oem-intelligence",
+  "/vector-ai",
+  "/bot",
 ];
 
 export function isDatasetScopedRoute(pathname: string) {

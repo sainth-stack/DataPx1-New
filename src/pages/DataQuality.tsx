@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,8 @@ import {
 import { AIQualityChat } from "@/components/AIQualityChat";
 import { useDataset } from "@/contexts/DatasetContext";
 import { dataProcessingApi } from "@/lib/api/dataProcessing";
+import { qk } from "@/lib/queryKeys";
+import { hasDatasetBeenRefreshed, markDatasetRefreshed } from "@/lib/datasetRefreshGate";
 
 const QUALITY_THRESHOLD = 85;
 const PREVIEW_ROW_LIMIT = 12;
@@ -302,30 +305,110 @@ function getQualityLevel(score: number): { level: string; color: string; descrip
 
 export default function DataQuality() {
   const { activeDatasetId, activeDataset, loading: datasetLoading } = useDataset();
+  const queryClient = useQueryClient();
+  const enabled = !datasetLoading && !!activeDatasetId;
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [datasetLabel, setDatasetLabel] = useState("");
-  const [rawKpi, setRawKpi] = useState<QualityKpi | null>(null);
-  const rawKpiRef = useRef<QualityKpi | null>(null);
-  const [rawColumns, setRawColumns] = useState<string[]>([]);
-  const rawColumnsRef = useRef<string[]>([]);
-  const [rawRows, setRawRows] = useState<(string | number | null)[][]>([]);
-  const [syntheticKpi, setSyntheticKpi] = useState<QualityKpi | null>(null);
-  const [syntheticColumns, setSyntheticColumns] = useState<string[]>([]);
-  const [syntheticRows, setSyntheticRows] = useState<(string | number | null)[][]>([]);
-  const [newColumnNames, setNewColumnNames] = useState<string[]>([]);
-  const [operations, setOperations] = useState<CleaningOperation[]>([]);
-  const [comparisonRows, setComparisonRows] = useState<ComparisonRow[]>([]);
-  const [chartData, setChartData] = useState<ChartDataPoint[]>([]);
-  const [keyImprovements, setKeyImprovements] = useState<string[]>([]);
-  const [qualityUplift, setQualityUplift] = useState(0);
-  const [journey, setJourney] = useState<JourneyData | null>(null);
-  const [enrichmentReady, setEnrichmentReady] = useState(false);
+  // ── Refresh parquet once per session ──────────────────────────────────────
+  useQuery({
+    queryKey: ["dq", "refresh", activeDatasetId],
+    queryFn: async () => {
+      if (!activeDatasetId || hasDatasetBeenRefreshed(activeDatasetId)) return null;
+      await dataProcessingApi.refreshDataset(activeDatasetId).catch(() => undefined);
+      markDatasetRefreshed(activeDatasetId);
+      return null;
+    },
+    enabled,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+  });
+
+  // ── Raw quality (initial load) ─────────────────────────────────────────────
+  const { data: rawQualityData, isLoading: rawQualityLoading, error: rawQualityError } = useQuery({
+    queryKey: qk.dqRawQuality(activeDatasetId ?? ""),
+    queryFn: () => dataProcessingApi.getRawQuality(activeDatasetId!),
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const rawKpi = useMemo(
+    () => (rawQualityData ? mapKpiMetrics(rawQualityData.metrics) : null),
+    [rawQualityData],
+  );
+  const rawPreviewMapped = useMemo(
+    () => (rawQualityData ? mapPreviewRows(rawQualityData.preview) : { columns: [], rows: [] }),
+    [rawQualityData],
+  );
+  const rawColumns = rawPreviewMapped.columns;
+  const rawRows = rawPreviewMapped.rows.slice(0, PREVIEW_ROW_LIMIT);
+
+  // ── Enrichment status ──────────────────────────────────────────────────────
+  const { data: enrichmentStatus } = useQuery({
+    queryKey: qk.dqEnrichmentStatus(activeDatasetId ?? ""),
+    queryFn: () => dataProcessingApi.getEnrichmentStatus(activeDatasetId!),
+    enabled,
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const enrichmentReady = enrichmentStatus?.state === "completed";
+
+  // ── Lazy tabs (enabled when enrichment ran + user visits tab) ─────────────
   const [activeTab, setActiveTab] = useState("raw");
-  const [tabLoading, setTabLoading] = useState(false);
+  const [syntheticTabActivated, setSyntheticTabActivated] = useState(false);
+  const [comparisonTabActivated, setComparisonTabActivated] = useState(false);
 
-  const [showAiChat, setShowAiChat] = useState(false);
+  const { data: syntheticQualityData, isLoading: syntheticLoading } = useQuery({
+    queryKey: qk.dqSyntheticQuality(activeDatasetId ?? ""),
+    queryFn: () => dataProcessingApi.getSyntheticQuality(activeDatasetId!),
+    enabled: enabled && enrichmentReady && syntheticTabActivated,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: comparisonData, isLoading: comparisonLoading } = useQuery({
+    queryKey: qk.dqComparison(activeDatasetId ?? ""),
+    queryFn: () => dataProcessingApi.getQualityComparison(activeDatasetId!),
+    enabled: enabled && enrichmentReady && comparisonTabActivated,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  // ── Derived state from query results ──────────────────────────────────────
+  const { syntheticKpi, syntheticColumns, syntheticRows, newColumnNames, operations: syntheticOps } = useMemo(() => {
+    if (!syntheticQualityData) return { syntheticKpi: null, syntheticColumns: [], syntheticRows: [], newColumnNames: [], operations: [] };
+    const preview = mapPreviewRows(syntheticQualityData.preview);
+    const baseCols = new Set(rawColumns.length ? rawColumns : preview.columns);
+    const ops: CleaningOperation[] = (syntheticQualityData.new_columns ?? []).map(
+      (col: { name: string; description?: string; source?: string }) => ({
+        id: col.name,
+        op: `Enrich: ${col.name}`,
+        target: col.name,
+        count: syntheticQualityData.metrics?.total_rows ?? 0,
+        description: col.description ?? col.source ?? "",
+      }),
+    );
+    return {
+      syntheticKpi: mapKpiMetrics(syntheticQualityData.metrics, syntheticQualityData.new_columns?.length ?? 0),
+      syntheticColumns: preview.columns,
+      syntheticRows: preview.rows.slice(0, PREVIEW_ROW_LIMIT),
+      newColumnNames: preview.columns.filter((c) => !baseCols.has(c)),
+      operations: ops,
+    };
+  }, [syntheticQualityData, rawColumns]);
+
+  const { comparisonRows, chartData, keyImprovements, qualityUplift } = useMemo(() => {
+    if (!comparisonData || !rawKpi) return { comparisonRows: [], chartData: [], keyImprovements: [], qualityUplift: 0 };
+    const synthKpi = mapKpiMetrics(comparisonData.synthetic, comparisonData.cards?.enriched_columns_count ?? 0);
+    return {
+      comparisonRows: mapComparisonRows(comparisonData.side_by_side_metrics ?? []),
+      chartData: mapChartData(comparisonData.missing_values_chart ?? {}),
+      keyImprovements: comparisonData.key_improvements ?? [],
+      qualityUplift: comparisonData.quality_uplift ?? synthKpi.qualityScore - rawKpi.qualityScore,
+    };
+  }, [comparisonData, rawKpi]);
+
+  // Merge in enrichment result when user just ran enrichment
+  const [enrichedResult, setEnrichedResult] = useState<ReturnType<typeof applyEnrichmentResult> | null>(null);
+
+  // Enrichment dialog (plan loaded on open; run is a one-off mutation)
   const [dialogOpen, setDialogOpen] = useState(false);
   const [plan, setPlan] = useState<EnrichmentPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
@@ -333,133 +416,35 @@ export default function DataQuality() {
   const [enrichRunning, setEnrichRunning] = useState(false);
   const [enrichProgress, setEnrichProgress] = useState(0);
   const [enrichStep, setEnrichStep] = useState("");
+  const [showAiChat, setShowAiChat] = useState(false);
+  const finalSyntheticKpi = enrichedResult?.syntheticKpi ?? syntheticKpi;
+  const finalOperations = enrichedResult?.operations ?? syntheticOps;
+  const finalComparisonRows = enrichedResult?.comparison?.length ? enrichedResult.comparison : comparisonRows;
+  const finalChartData = enrichedResult?.chartData?.length ? enrichedResult.chartData : chartData;
+  const finalKeyImprovements = enrichedResult?.keyImprovements?.length ? enrichedResult.keyImprovements : keyImprovements;
+  const finalQualityUplift = enrichedResult?.uplift ?? qualityUplift;
+  const finalJourney = enrichedResult?.journey ?? null;
+  const finalSyntheticColumns = enrichedResult?.syntheticColumns ?? syntheticColumns;
+  const finalSyntheticRows = enrichedResult?.syntheticRows?.slice(0, PREVIEW_ROW_LIMIT) ?? syntheticRows;
+  const finalNewColumnNames = enrichedResult?.newColumnNames ?? newColumnNames;
 
-  const syntheticLoaded = useRef(false);
-  const comparisonLoaded = useRef(false);
-  const tabFetchInFlight = useRef(false);
-
-  const loadInitialData = useCallback(async () => {
-    if (!activeDatasetId || !activeDataset) return;
-
-    setLoading(true);
-    setError(null);
-    syntheticLoaded.current = false;
-      comparisonLoaded.current = false;
-      tabFetchInFlight.current = false;
-      setEnrichmentReady(false);
-    setSyntheticKpi(null);
-    setComparisonRows([]);
-    setChartData([]);
-    setKeyImprovements([]);
-    setOperations([]);
-    setJourney(null);
-
-    try {
-      setDatasetLabel(activeDataset.display_name || activeDatasetId);
-      try {
-        await dataProcessingApi.refreshDataset(activeDatasetId);
-      } catch {
-        /* non-fatal */
-      }
-
-      const rawQuality = await dataProcessingApi.getRawQuality(activeDatasetId);
-      const kpi = mapKpiMetrics(rawQuality.metrics);
-      const preview = mapPreviewRows(rawQuality.preview);
-      rawKpiRef.current = kpi;
-      rawColumnsRef.current = preview.columns;
-      setRawKpi(kpi);
-      setRawColumns(preview.columns);
-      setRawRows(preview.rows.slice(0, PREVIEW_ROW_LIMIT));
-
-      try {
-        const status = await dataProcessingApi.getEnrichmentStatus(activeDatasetId);
-        if (status.state === "completed") {
-          setEnrichmentReady(true);
-        }
-      } catch {
-        /* enrichment may not have run yet */
-      }
-    } catch (err) {
-      setError(dataProcessingApi.extractMessage(err, "Failed to load quality data"));
-    } finally {
-      setLoading(false);
-    }
-  }, [activeDatasetId, activeDataset]);
-
-  useEffect(() => {
-    if (datasetLoading) return;
-    if (!activeDatasetId) {
-      setLoading(false);
-      setError("No datasets available. Please select a dataset in Data Ingestion first.");
-      return;
-    }
-    void loadInitialData();
-  }, [activeDatasetId, datasetLoading, loadInitialData]);
-
-  const loadSyntheticTab = useCallback(async () => {
-    if (!activeDatasetId || syntheticLoaded.current || tabFetchInFlight.current) return;
-    tabFetchInFlight.current = true;
-    setTabLoading(true);
-    try {
-      const data = await dataProcessingApi.getSyntheticQuality(activeDatasetId);
-      const preview = mapPreviewRows(data.preview);
-      const cols = rawColumnsRef.current;
-      const baseCols = new Set(cols.length ? cols : preview.columns);
-      setSyntheticKpi(mapKpiMetrics(data.metrics, data.new_columns?.length ?? 0));
-      setSyntheticColumns(preview.columns);
-      setSyntheticRows(preview.rows.slice(0, PREVIEW_ROW_LIMIT));
-      setNewColumnNames(preview.columns.filter((c) => !baseCols.has(c)));
-      if (data.new_columns?.length) {
-        setOperations(
-          data.new_columns.map((col: { name: string; description?: string; source?: string }) => ({
-            id: col.name,
-            op: `Enrich: ${col.name}`,
-            target: col.name,
-            count: data.metrics?.total_rows ?? 0,
-            description: col.description ?? col.source ?? "",
-          })),
-        );
-      }
-      syntheticLoaded.current = true;
-    } catch (err) {
-      toast.error(dataProcessingApi.extractMessage(err, "Failed to load synthetic quality"));
-    } finally {
-      tabFetchInFlight.current = false;
-      setTabLoading(false);
-    }
-  }, [activeDatasetId]);
-
-  const loadComparisonTab = useCallback(async () => {
-    const kpi = rawKpiRef.current;
-    if (!activeDatasetId || !kpi || comparisonLoaded.current || tabFetchInFlight.current) return;
-    tabFetchInFlight.current = true;
-    setTabLoading(true);
-    try {
-      const data = await dataProcessingApi.getQualityComparison(activeDatasetId);
-      const enrichedCount = data.cards?.enriched_columns_count ?? 0;
-      const synthKpi = mapKpiMetrics(data.synthetic, enrichedCount);
-      setSyntheticKpi(synthKpi);
-      setQualityUplift(data.quality_uplift ?? synthKpi.qualityScore - kpi.qualityScore);
-      setComparisonRows(mapComparisonRows(data.side_by_side_metrics ?? []));
-      setChartData(mapChartData(data.missing_values_chart ?? {}));
-      setKeyImprovements(data.key_improvements ?? []);
-      comparisonLoaded.current = true;
-    } catch (err) {
-      toast.error(dataProcessingApi.extractMessage(err, "Failed to load quality comparison"));
-    } finally {
-      tabFetchInFlight.current = false;
-      setTabLoading(false);
-    }
-  }, [activeDatasetId]);
+  const tabLoading = syntheticLoading || comparisonLoading;
+  const loading = rawQualityLoading;
+  const error = rawQualityError
+    ? dataProcessingApi.extractMessage(rawQualityError, "Failed to load quality data")
+    : !activeDatasetId && !datasetLoading
+    ? "No datasets available. Please select a dataset in Data Ingestion first."
+    : null;
+  const datasetLabel = activeDataset?.display_name || activeDatasetId || "";
 
   const handleTabChange = useCallback(
     (tab: string) => {
       setActiveTab(tab);
       if (!enrichmentReady) return;
-      if (tab === "synthetic" && !syntheticLoaded.current) void loadSyntheticTab();
-      if (tab === "compare" && !comparisonLoaded.current) void loadComparisonTab();
+      if (tab === "synthetic") setSyntheticTabActivated(true);
+      if (tab === "compare") setComparisonTabActivated(true);
     },
-    [enrichmentReady, loadSyntheticTab, loadComparisonTab],
+    [enrichmentReady],
   );
 
   const openEnrichmentDialog = useCallback(async () => {
@@ -492,29 +477,17 @@ export default function DataQuality() {
 
   const handleEnrichmentResult = useCallback(
     (result: Record<string, unknown>) => {
-      const kpi = rawKpiRef.current;
-      const cols = rawColumnsRef.current;
-      if (!kpi) return;
-      const applied = applyEnrichmentResult(result, kpi, cols);
-      setSyntheticKpi(applied.syntheticKpi);
-      setQualityUplift(applied.uplift);
-      setJourney(applied.journey);
-      setOperations(applied.operations);
-      if (applied.comparison.length) {
-        setComparisonRows(applied.comparison);
-        setChartData(applied.chartData);
-        setKeyImprovements(applied.keyImprovements);
-        comparisonLoaded.current = true;
+      if (!rawKpi) return;
+      const applied = applyEnrichmentResult(result, rawKpi, rawColumns);
+      setEnrichedResult(applied);
+      // Invalidate quality caches so next visit fetches fresh data
+      if (activeDatasetId) {
+        void queryClient.invalidateQueries({ queryKey: qk.dqSyntheticQuality(activeDatasetId) });
+        void queryClient.invalidateQueries({ queryKey: qk.dqComparison(activeDatasetId) });
+        void queryClient.invalidateQueries({ queryKey: qk.dqEnrichmentStatus(activeDatasetId) });
       }
-      if (applied.syntheticRows.length) {
-        setSyntheticColumns(applied.syntheticColumns);
-        setSyntheticRows(applied.syntheticRows.slice(0, PREVIEW_ROW_LIMIT));
-        setNewColumnNames(applied.newColumnNames);
-        syntheticLoaded.current = true;
-      }
-      setEnrichmentReady(true);
     },
-    [],
+    [rawKpi, rawColumns, activeDatasetId, queryClient],
   );
 
   const runEnrichment = useCallback(async () => {
@@ -546,14 +519,14 @@ export default function DataQuality() {
     }
   }, [activeDatasetId, plan, rawKpi, selectedOpIds, handleEnrichmentResult]);
 
-  const planOperations = plan ? mapOperations(plan.operations) : operations;
+  const planOperations = plan ? mapOperations(plan.operations) : finalOperations;
   const needsImprovement = (rawKpi?.qualityScore ?? 0) < QUALITY_THRESHOLD;
   const rawQualityInfo = rawKpi ? getQualityLevel(rawKpi.qualityScore) : null;
-  const syntheticQualityInfo = syntheticKpi ? getQualityLevel(syntheticKpi.qualityScore) : null;
-  const uplift = qualityUplift || (syntheticKpi && rawKpi ? syntheticKpi.qualityScore - rawKpi.qualityScore : 0);
-  const journeyRawRows = journey?.rawRows ?? rawKpi?.totalRows ?? 0;
-  const journeyQualityBefore = journey?.qualityBefore ?? rawKpi?.qualityScore ?? 0;
-  const journeyQualityAfter = journey?.qualityAfter ?? syntheticKpi?.qualityScore ?? 0;
+  const syntheticQualityInfo = finalSyntheticKpi ? getQualityLevel(finalSyntheticKpi.qualityScore) : null;
+  const uplift = finalQualityUplift || (finalSyntheticKpi && rawKpi ? finalSyntheticKpi.qualityScore - rawKpi.qualityScore : 0);
+  const journeyRawRows = finalJourney?.rawRows ?? rawKpi?.totalRows ?? 0;
+  const journeyQualityBefore = finalJourney?.qualityBefore ?? rawKpi?.qualityScore ?? 0;
+  const journeyQualityAfter = finalJourney?.qualityAfter ?? finalSyntheticKpi?.qualityScore ?? 0;
 
   useEffect(() => {
     if (!needsImprovement || !rawKpi || loading) return;
@@ -587,7 +560,7 @@ export default function DataQuality() {
           <AlertTitle>Unable to load quality data</AlertTitle>
           <AlertDescription>{error ?? "No dataset metrics available."}</AlertDescription>
         </Alert>
-        <Button onClick={() => void loadInitialData()}>Retry</Button>
+        <Button onClick={() => queryClient.invalidateQueries({ queryKey: qk.dqRawQuality(activeDatasetId ?? "") })}>Retry</Button>
       </div>
     );
   }
@@ -663,7 +636,7 @@ export default function DataQuality() {
             </h2>
             <p className="text-[11px] text-muted-foreground mt-0.5">Raw → Quality check → AI enrichment → Synthetic</p>
           </div>
-          {syntheticKpi && uplift > 0 && (
+          {finalSyntheticKpi && uplift > 0 && (
             <TooltipProvider>
               <UITooltip>
                 <TooltipTrigger asChild>
@@ -761,12 +734,12 @@ export default function DataQuality() {
                 <ShieldCheck className="h-4 w-4 text-success shrink-0" />
                 <span className="text-xs font-semibold uppercase tracking-wide text-success">Synthetic</span>
               </div>
-              {syntheticKpi && syntheticQualityInfo ? (
+              {finalSyntheticKpi && syntheticQualityInfo ? (
                 <TooltipProvider>
                   <UITooltip>
                     <TooltipTrigger asChild>
                       <div className="cursor-help">
-                        <p className="text-2xl font-bold text-success">{syntheticKpi.qualityScore}%</p>
+                        <p className="text-2xl font-bold text-success">{finalSyntheticKpi.qualityScore}%</p>
                         <p className="text-[11px] text-success font-medium">{syntheticQualityInfo.level}</p>
                         {uplift > 0 && (
                           <p className="mt-1 text-[10px] text-success/70">+{uplift} pts from raw</p>
@@ -930,7 +903,7 @@ export default function DataQuality() {
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           )}
-          {!tabLoading && !syntheticKpi && (
+          {!tabLoading && !finalSyntheticKpi && (
             <Card className="rounded-card p-8 text-center">
               <p className="text-sm text-muted-foreground">Run cleanse & enrich to generate the synthetic dataset view.</p>
               <Button className="mt-4" onClick={() => void openEnrichmentDialog()}>
@@ -938,12 +911,12 @@ export default function DataQuality() {
               </Button>
             </Card>
           )}
-          {!tabLoading && syntheticKpi && syntheticQualityInfo && (
+          {!tabLoading && finalSyntheticKpi && syntheticQualityInfo && (
             <>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 min-w-0">
                 <KpiCard
                   label="Quality Score"
-                  value={`${syntheticKpi.qualityScore}/100`}
+                  value={`${finalSyntheticKpi.qualityScore}/100`}
                   icon={ShieldCheck}
                   color="text-success"
                   sub={`${syntheticQualityInfo.level} - Production-ready`}
@@ -951,7 +924,7 @@ export default function DataQuality() {
                     title: `${syntheticQualityInfo.level} Quality Achieved`,
                     description: syntheticQualityInfo.description,
                     details: [
-                      `+${syntheticKpi.qualityScore - rawKpi.qualityScore} point improvement from raw data`,
+                      `+${finalSyntheticKpi.qualityScore - rawKpi.qualityScore} point improvement from raw data`,
                       "All missing values imputed using intelligent methods",
                       "Outliers capped to realistic physical limits",
                       "Dataset validated for ML model training",
@@ -960,27 +933,27 @@ export default function DataQuality() {
                 />
                 <KpiCard
                   label="Data Accuracy"
-                  value={`${syntheticKpi.accuracy}%`}
+                  value={`${finalSyntheticKpi.accuracy}%`}
                   icon={CheckCircle2}
                   color="text-success"
-                  sub={`Validity ${syntheticKpi.validity}%`}
+                  sub={`Validity ${finalSyntheticKpi.validity}%`}
                   tooltip={{
                     title: "Enhanced Accuracy Metrics",
                     description: "Near-perfect data accuracy achieved through automated cleaning, validation, and enrichment processes.",
                     details: [
-                      `Accuracy: ${syntheticKpi.accuracy}% (+${(syntheticKpi.accuracy - rawKpi.accuracy).toFixed(1)}% improvement)`,
-                      `Validity: ${syntheticKpi.validity}% (+${(syntheticKpi.validity - rawKpi.validity).toFixed(1)}% improvement)`,
-                      `Consistency: ${syntheticKpi.consistency}% (+${(syntheticKpi.consistency - rawKpi.consistency).toFixed(1)}% improvement)`,
+                      `Accuracy: ${finalSyntheticKpi.accuracy}% (+${(finalSyntheticKpi.accuracy - rawKpi.accuracy).toFixed(1)}% improvement)`,
+                      `Validity: ${finalSyntheticKpi.validity}% (+${(finalSyntheticKpi.validity - rawKpi.validity).toFixed(1)}% improvement)`,
+                      `Consistency: ${finalSyntheticKpi.consistency}% (+${(finalSyntheticKpi.consistency - rawKpi.consistency).toFixed(1)}% improvement)`,
                       "Ready for production analytics and ML models",
                     ],
                   }}
                 />
                 <KpiCard
                   label="Missing Cells"
-                  value={String(syntheticKpi.missingCells)}
+                  value={String(finalSyntheticKpi.missingCells)}
                   icon={CheckCircle2}
                   color="text-success"
-                  sub={syntheticKpi.missingCells === 0 ? "100% complete" : `${syntheticKpi.missingPct}% remaining`}
+                  sub={finalSyntheticKpi.missingCells === 0 ? "100% complete" : `${finalSyntheticKpi.missingPct}% remaining`}
                   tooltip={{
                     title: "Complete Data Coverage",
                     description: "Missing values corrected using intelligent imputation techniques.",
@@ -989,15 +962,15 @@ export default function DataQuality() {
                 />
                 <KpiCard
                   label="Enriched Cols"
-                  value={`+${syntheticKpi.enrichedColumns ?? newColumnNames.length}`}
+                  value={`+${finalSyntheticKpi.enrichedColumns ?? finalNewColumnNames.length}`}
                   icon={Wand2}
                   color="text-accent"
-                  sub={newColumnNames.join(", ")}
+                  sub={finalNewColumnNames.join(", ")}
                   tooltip={{
                     title: "Feature Engineering Applied",
                     description: "Additional calculated features that enhance model predictive power and provide deeper operational insights.",
-                    details: newColumnNames.length
-                      ? newColumnNames.map((col) => `${col}: derived feature for enhanced analytics`)
+                    details: finalNewColumnNames.length
+                      ? finalNewColumnNames.map((col) => `${col}: derived feature for enhanced analytics`)
                       : ["No enriched columns detected"],
                   }}
                 />
@@ -1024,7 +997,7 @@ export default function DataQuality() {
                 </Card>
               )}
 
-              {syntheticColumns.length > 0 && (
+              {finalSyntheticColumns.length > 0 && (
                 <Card className="rounded-card p-5">
                   <div className="flex items-center justify-between mb-3">
                     <div>
@@ -1035,22 +1008,22 @@ export default function DataQuality() {
                     </div>
                     <Button
                       size="sm"
-                      onClick={() => downloadCsv("synthetic_dataset.csv", syntheticColumns, syntheticRows)}
+                      onClick={() => downloadCsv("synthetic_dataset.csv", finalSyntheticColumns, finalSyntheticRows)}
                     >
                       <Download className="h-4 w-4" /> Download CSV
                     </Button>
                   </div>
                   <DataTable
-                    columns={syntheticColumns.map((c, j) => ({
+                    columns={finalSyntheticColumns.map((c, j) => ({
                       key: String(j),
                       header: (
-                        <span className={newColumnNames.includes(c) ? "text-accent" : ""}>
-                          {c}{newColumnNames.includes(c) ? " ✦" : ""}
+                        <span className={finalNewColumnNames.includes(c) ? "text-accent" : ""}>
+                          {c}{finalNewColumnNames.includes(c) ? " ✦" : ""}
                         </span>
                       ),
                       render: (_v, row) => {
                         const cell = (row as Record<string, unknown>)[String(j)];
-                        const isNew = newColumnNames.includes(c);
+                        const isNew = finalNewColumnNames.includes(c);
                         return (
                           <span className={`font-mono text-xs ${isNew ? "text-accent" : ""}`}>
                             {String(cell ?? "")}
@@ -1058,7 +1031,7 @@ export default function DataQuality() {
                         );
                       },
                     }) as ColumnDef)}
-                    rows={syntheticRows.map((row) => Object.fromEntries(row.map((v, j) => [String(j), v])))}
+                    rows={finalSyntheticRows.map((row) => Object.fromEntries(row.map((v, j) => [String(j), v])))}
                     getRowKey={(_r, i) => i}
                   />
                 </Card>
@@ -1073,12 +1046,12 @@ export default function DataQuality() {
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           )}
-          {!tabLoading && !syntheticKpi && (
+          {!tabLoading && !finalSyntheticKpi && (
             <Card className="rounded-card p-8 text-center">
               <p className="text-sm text-muted-foreground">Complete enrichment to compare raw vs synthetic metrics.</p>
             </Card>
           )}
-          {!tabLoading && syntheticKpi && (
+          {!tabLoading && finalSyntheticKpi && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <Card className="rounded-card p-5 border-l-4 border-l-warning">
@@ -1091,7 +1064,7 @@ export default function DataQuality() {
                 <Card className="rounded-card p-5 border-l-4 border-l-success">
                   <p className="text-xs font-medium text-muted-foreground">Synthetic Quality Score</p>
                   <p className="mt-2 text-3xl font-semibold text-success">
-                    {syntheticKpi.qualityScore}<span className="text-base text-muted-foreground">/100</span>
+                    {finalSyntheticKpi.qualityScore}<span className="text-base text-muted-foreground">/100</span>
                   </p>
                   <p className="mt-1 text-[11px] text-muted-foreground">Post cleaning + enrichment</p>
                 </Card>
@@ -1108,7 +1081,7 @@ export default function DataQuality() {
                 </Card>
               </div>
 
-              {comparisonRows.length > 0 && (
+              {finalComparisonRows.length > 0 && (
                 <Card className="rounded-card p-5">
                   <h2 className="text-sm font-semibold mb-3">Side-by-Side Metric Comparison</h2>
                   <DataTable
@@ -1135,13 +1108,13 @@ export default function DataQuality() {
                         ),
                       },
                     ] as ColumnDef[]}
-                    rows={comparisonRows as unknown as Record<string, unknown>[]}
+                    rows={finalComparisonRows as unknown as Record<string, unknown>[]}
                     getRowKey={(c) => (c as { metric: string }).metric}
                   />
                 </Card>
               )}
 
-              {chartData.length > 0 && (
+              {finalChartData.length > 0 && (
                 <Card className="rounded-card p-5">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-semibold">Missing Values per Column — Raw vs Synthetic</h3>
@@ -1157,7 +1130,7 @@ export default function DataQuality() {
                   </div>
                   <div className="h-[300px]">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData} barGap={2}>
+                      <BarChart data={finalChartData} barGap={2}>
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                         <XAxis dataKey="column" tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" angle={-15} textAnchor="end" height={60} />
                         <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" unit="%" domain={[0, "auto"]} />
@@ -1185,9 +1158,9 @@ export default function DataQuality() {
               <Card className="rounded-card p-5">
                 <h3 className="text-sm font-semibold mb-3">Key Improvements Driving the Uplift</h3>
                 <ul className="space-y-2 text-sm">
-                  {(keyImprovements.length
-                    ? keyImprovements
-                    : [`Quality score improved from ${rawKpi.qualityScore}% to ${syntheticKpi.qualityScore}% (+${uplift} points).`]
+                  {(finalKeyImprovements.length
+                    ? finalKeyImprovements
+                    : [`Quality score improved from ${rawKpi.qualityScore}% to ${finalSyntheticKpi.qualityScore}% (+${uplift} points).`]
                   ).map((item, i) => (
                     <li key={i} className="flex gap-3">
                       <CheckCircle2 className="h-4 w-4 text-success shrink-0 mt-0.5" />
@@ -1197,7 +1170,7 @@ export default function DataQuality() {
                 </ul>
               </Card>
 
-              {newColumnNames.length > 0 && (
+              {finalNewColumnNames.length > 0 && (
                 <Card className="rounded-card p-5 border-l-4 border-l-accent">
                   <div className="flex items-center justify-between mb-4">
                     <div>
@@ -1206,15 +1179,15 @@ export default function DataQuality() {
                         New Enriched Columns Added
                       </h3>
                       <p className="text-xs text-muted-foreground mt-1">
-                        {syntheticKpi.enrichedColumns ?? newColumnNames.length} additional features engineered to enhance model performance
+                        {finalSyntheticKpi.enrichedColumns ?? finalNewColumnNames.length} additional features engineered to enhance model performance
                       </p>
                     </div>
                     <Badge variant="outline" className="text-[10px] bg-accent/10 text-accent border-accent/20">
-                      +{syntheticKpi.enrichedColumns ?? newColumnNames.length} columns
+                      +{finalSyntheticKpi.enrichedColumns ?? finalNewColumnNames.length} columns
                     </Badge>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {newColumnNames.map((col) => (
+                    {finalNewColumnNames.map((col) => (
                       <Card key={col} className="p-4 bg-accent/5 border-accent/20">
                         <Badge variant="outline" className="text-[9px] bg-accent/10 text-accent border-accent/30 mb-2">NEW</Badge>
                         <p className="text-xs font-mono font-semibold text-accent mb-1">{col}</p>

@@ -97,8 +97,25 @@ export const datasetsApi = {
   },
 
   async processFiles(): Promise<ProcessFilesResult> {
-    const { data } = await apiClient.post("/api/process_file/", {}, { timeout: 0 });
-    return normalizeProcessResponse(data);
+    try {
+      const { data } = await apiClient.post("/api/process_file/", {}, { timeout: 0 });
+      return normalizeProcessResponse(data);
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number; data?: unknown } })?.response?.status;
+      if (status === 502) {
+        return {
+          processed: [],
+          failed: [
+            {
+              file: "process",
+              message:
+                "Server timed out while ingesting into PostgreSQL. Large files may need a few minutes — try Process again, or ask ops to raise Gunicorn/nginx timeouts.",
+            },
+          ],
+        };
+      }
+      throw err;
+    }
   },
 
   async getUserFiles() {

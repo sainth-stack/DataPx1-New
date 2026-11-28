@@ -1,5 +1,8 @@
 import { apiClient } from "./client";
 
+/** GPT IPR + correlation can exceed 30s on cold cache — allow longer when GPT is on. */
+const DASHBOARD_TIMEOUT_MS = 120_000;
+
 export interface FleetDashboardParams {
   fleet_id: string;
   registry_id?: string | number;
@@ -18,8 +21,10 @@ export interface MachineDashboardParams {
 
 export const dashboardApi = {
   async getFleetDashboard(params: FleetDashboardParams) {
+    const useGpt = params.use_gpt_ipr !== false;
     const { data } = await apiClient.get("/api/dashboard/fleet", {
-      params: { ...params, use_gpt_ipr: params.use_gpt_ipr !== false },
+      params: { ...params, use_gpt_ipr: useGpt },
+      timeout: useGpt ? DASHBOARD_TIMEOUT_MS : 30_000,
     });
     return data.data;
   },
@@ -33,8 +38,10 @@ export const dashboardApi = {
   },
 
   async getMachineDashboard(params: MachineDashboardParams) {
+    const useGpt = params.use_gpt_ipr !== false;
     const { data } = await apiClient.get("/api/dashboard/machine", {
-      params: { ...params, use_gpt_ipr: params.use_gpt_ipr !== false },
+      params: { ...params, use_gpt_ipr: useGpt },
+      timeout: useGpt ? DASHBOARD_TIMEOUT_MS : 30_000,
     });
     return data.data;
   },
