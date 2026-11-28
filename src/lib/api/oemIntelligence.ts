@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { OemRegistrySettingsPayload } from "@/lib/oem/settings";
 import type { OemScope, OemSettings } from "@/lib/oem/types";
 
 export interface OemApiScope {
@@ -65,6 +66,11 @@ function baseParams(scope: OemApiScope, settings?: OemSettings): Record<string, 
   return params;
 }
 
+async function put<T>(path: string, body: unknown, params: Record<string, unknown>): Promise<T> {
+  const { data } = await apiClient.put<OemEnvelope<T>>(path, body, { params, timeout: 30_000 });
+  return assertOemStatus(data);
+}
+
 async function get<T>(path: string, params: Record<string, unknown>): Promise<T> {
   const { data } = await apiClient.get<OemEnvelope<T>>(path, { params, timeout: 120_000 });
   return assertOemStatus(data);
@@ -80,6 +86,18 @@ export const oemIntelligenceApi = {
     }>("/api/oem-intelligence/meta", {});
   },
 
+  getRegistrySettings(registryId: number) {
+    return get<OemRegistrySettingsPayload>("/api/oem-intelligence/settings", {
+      registry_id: registryId,
+    });
+  },
+
+  updateRegistrySettings(registryId: number, payload: Partial<OemSettings>) {
+    return put<OemRegistrySettingsPayload>("/api/oem-intelligence/settings", payload, {
+      registry_id: registryId,
+    });
+  },
+
   pmSummary(scope: OemApiScope, settings?: OemSettings) {
     return get<Record<string, unknown>>(
       "/api/oem-intelligence/predictive-maintenance/summary",
@@ -87,9 +105,10 @@ export const oemIntelligenceApi = {
     );
   },
   pmPlan(registry_id: number | null, fleet_id: string | null | undefined, settings?: OemSettings) {
-    const params: Record<string, unknown> = { ...settingsParams(settings ?? ({} as OemSettings)) };
+    const params: Record<string, unknown> = {};
     if (registry_id != null) params.registry_id = registry_id;
     if (fleet_id) params.fleet_id = fleet_id;
+    if (settings) Object.assign(params, settingsParams(settings));
     return get<Record<string, unknown>>(
       "/api/oem-intelligence/predictive-maintenance/plan",
       params,

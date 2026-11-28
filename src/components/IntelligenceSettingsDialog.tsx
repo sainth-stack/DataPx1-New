@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -19,11 +19,30 @@ const LIMITS: Record<keyof OemSettings, [number, number]> = {
   recover: [0, 100],
 };
 
+const SOURCE_HINT: Record<string, string> = {
+  registry_override: "saved for this registry",
+  existing_resolver: "from machine schema / environment",
+  not_configured: "using UI default until you save",
+};
+
 export function IntelligenceSettingsDialog() {
-  const { settingsOpen, setSettingsOpen, settings, saveSettings, fleet, activeRegistryId } =
-    useOemIntelligence();
+  const {
+    settingsOpen,
+    setSettingsOpen,
+    settings,
+    saveSettings,
+    fleet,
+    activeRegistryId,
+    settingsLoading,
+    settingsSaving,
+    settingSources,
+  } = useOemIntelligence();
   const [draft, setDraft] = useState<OemSettings>(settings);
   const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (settingsOpen && !settingsSaving) setDraft(settings);
+  }, [settings, settingsOpen, settingsSaving]);
 
   const open = settingsOpen;
   const onOpenChange = (v: boolean) => {
@@ -38,7 +57,7 @@ export function IntelligenceSettingsDialog() {
     setDraft((d) => ({ ...d, [k]: parseFloat(v) || 0 }));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const ns = { ...DEFAULT_OEM_SETTINGS };
     for (const k of Object.keys(LIMITS) as (keyof OemSettings)[]) {
       const n = draft[k];
@@ -49,8 +68,16 @@ export function IntelligenceSettingsDialog() {
       const [lo, hi] = LIMITS[k];
       ns[k] = Math.min(hi, Math.max(lo, n));
     }
-    saveSettings(ns);
-    setSettingsOpen(false);
+    if (!activeRegistryId) {
+      setErr("Select a dataset before saving.");
+      return;
+    }
+    try {
+      await saveSettings(ns);
+      setSettingsOpen(false);
+    } catch {
+      /* toast from context */
+    }
   };
 
   return (
@@ -69,26 +96,37 @@ export function IntelligenceSettingsDialog() {
               ["days", "Production days per year", "1"],
               ["recover", "Idle energy recoverable by standby (%)", "5"],
             ] as const
-          ).map(([key, label, step]) => (
+          ).map(([key, label, step]) => {
+            const src = settingSources[key];
+            const srcHint = src ? SOURCE_HINT[src] : null;
+            return (
             <div key={key} className="flex flex-col gap-1">
               <label className="text-xs font-semibold text-muted-foreground" htmlFor={`s-${key}`}>
                 {label}
+                {srcHint ? (
+                  <span className="ml-1 font-normal text-[10px] text-muted-foreground/80">
+                    ({srcHint})
+                  </span>
+                ) : null}
               </label>
               <input
                 id={`s-${key}`}
                 type="number"
                 step={step}
-                className="min-h-[38px] rounded-lg border bg-muted/30 px-2.5 text-sm"
+                disabled={settingsLoading || settingsSaving}
+                className="min-h-[38px] rounded-lg border bg-muted/30 px-2.5 text-sm disabled:opacity-60"
                 value={draft[key]}
                 onChange={(e) => setField(key, e.target.value)}
               />
             </div>
-          ))}
+            );
+          })}
         </div>
         <p className="rounded-xl border bg-card p-3 text-xs text-muted-foreground">
-          Fleet data comes from the connected registry
-          {activeRegistryId ? ` (#${activeRegistryId})` : ""} via OEM Intelligence APIs —{" "}
-          {fleet.length} machine{fleet.length === 1 ? "" : "s"} loaded.
+          Values are stored per registry
+          {activeRegistryId ? ` (#${activeRegistryId})` : ""} and applied to all OEM Intelligence APIs
+          for this dataset. {fleet.length} machine{fleet.length === 1 ? "" : "s"} in fleet view.
+          {settingsLoading ? " Loading current settings…" : null}
         </p>
         {err ? (
           <p className="text-xs text-[hsl(var(--oem-crit-ink))]" role="alert">
@@ -97,8 +135,8 @@ export function IntelligenceSettingsDialog() {
         ) : null}
         <div className="flex flex-wrap justify-end gap-2">
           <OemBtn onClick={() => setSettingsOpen(false)}>Cancel</OemBtn>
-          <OemBtn primary onClick={handleSave}>
-            Save settings
+          <OemBtn primary onClick={() => void handleSave()} disabled={settingsLoading || settingsSaving}>
+            {settingsSaving ? "Saving…" : "Save settings"}
           </OemBtn>
         </div>
       </DialogContent>

@@ -38,6 +38,7 @@ export const qk = {
   kpis: (registryId: number | null, machineId: string, prompt: string) => ["ml", "kpis", registryId, machineId, prompt] as const,
 
   /** OEM Intelligence */
+  oemSettings: (registryId: number | null) => ["oem", "settings", registryId] as const,
   oemFleet: (registryId: number | null) => ["oem", "fleet", registryId] as const,
   oemScreen: (registryId: number | null, scope: string, mid: string, domain: string) =>
     ["oem", "screen", registryId, scope, mid, domain] as const,

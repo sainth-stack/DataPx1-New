@@ -118,18 +118,18 @@ export function useOemApiLoader(opts: {
     queryFn: async (): Promise<{ fleet: FleetMachine[]; indices: OemDomainIndices }> => {
       const registryId = activeRegistryId!;
       const [plan, energySum] = await Promise.all([
-        oemIntelligenceApi.pmPlan(registryId, undefined, opts.settings),
-        oemIntelligenceApi.energySummary({ registry_id: registryId, scope: "fleet" }, opts.settings),
+        oemIntelligenceApi.pmPlan(registryId, undefined),
+        oemIntelligenceApi.energySummary({ registry_id: registryId, scope: "fleet" }),
       ]);
       const machines = Array.isArray(plan.machines) ? (plan.machines as Record<string, unknown>[]) : [];
       const profile = Array.isArray(energySum.profile) ? (energySum.profile as Record<string, unknown>[]) : [];
       const fleet = machines.length ? mergeFleetMachines(machines, profile) : [];
 
       const [pmS, enS, scS, opS] = await Promise.all([
-        oemIntelligenceApi.pmSummary({ registry_id: registryId, scope: "fleet" }, opts.settings),
+        oemIntelligenceApi.pmSummary({ registry_id: registryId, scope: "fleet" }),
         Promise.resolve(energySum),
-        oemIntelligenceApi.supplySummary({ registry_id: registryId, scope: "fleet" }, opts.settings),
-        oemIntelligenceApi.opsSummary({ registry_id: registryId, scope: "fleet" }, opts.settings),
+        oemIntelligenceApi.supplySummary({ registry_id: registryId, scope: "fleet" }),
+        oemIntelligenceApi.opsSummary({ registry_id: registryId, scope: "fleet" }),
       ]);
       const indices: OemDomainIndices = {
         pm: Number(pmS.pm_index ?? 0),
@@ -164,7 +164,7 @@ export function useOemApiLoader(opts: {
 
       if (opts.domain === "overview") {
         const scopeFleet = { ...apiScope, scope: "fleet" as const };
-        const pmI = await oemIntelligenceApi.pmInsights(scopeFleet, opts.settings);
+        const pmI = await oemIntelligenceApi.pmInsights(scopeFleet);
         next.insights = pickInsights(pmI);
         next.kpis = buildOverviewIndexKpis(snap.indices, snap.fleet, opts.settings);
         return next;
@@ -174,20 +174,20 @@ export function useOemApiLoader(opts: {
       if (!apiDomain) return next;
 
       if (apiDomain === "pm") {
-        const summary = await oemIntelligenceApi.pmSummary(apiScope, opts.settings);
+        const summary = await oemIntelligenceApi.pmSummary(apiScope);
         next.summary = summary;
         next.kpis = pickKpis(summary);
         if (opts.scope === "fleet") {
           const [plan, insights] = await Promise.all([
-            oemIntelligenceApi.pmPlan(apiScope.registry_id ?? null, apiScope.fleet_id, opts.settings),
-            oemIntelligenceApi.pmInsights(apiScope, opts.settings),
+            oemIntelligenceApi.pmPlan(apiScope.registry_id ?? null, apiScope.fleet_id),
+            oemIntelligenceApi.pmInsights(apiScope),
           ]);
           next.plan = plan;
           next.insights = pickInsights(insights);
         } else {
           const [insights, cmp] = await Promise.all([
-            oemIntelligenceApi.pmInsights(apiScope, opts.settings),
-            oemIntelligenceApi.pmComparison(apiScope, opts.settings),
+            oemIntelligenceApi.pmInsights(apiScope),
+            oemIntelligenceApi.pmComparison(apiScope),
           ]);
           next.insights = pickInsights(insights);
           next.comparisonRows = normalizeComparisonRows(cmp);
@@ -216,13 +216,13 @@ export function useOemApiLoader(opts: {
         ops: oemIntelligenceApi.opsComparison,
       }[apiDomain];
 
-      const summary = await summaryApi(apiScope, opts.settings);
+      const summary = await summaryApi(apiScope);
       next.summary = summary;
       next.kpis = pickKpis(summary);
-      const insights = await insightsApi(apiScope, opts.settings);
+      const insights = await insightsApi(apiScope);
       next.insights = pickInsights(insights);
       if (opts.scope === "machine") {
-        const cmp = await cmpApi(apiScope, opts.settings);
+        const cmp = await cmpApi(apiScope);
         next.comparisonRows = normalizeComparisonRows(cmp);
       }
       return next;
@@ -260,7 +260,7 @@ export function useOemApiLoader(opts: {
   const pollLive = useCallback(async () => {
     if (!useApi || opts.scope !== "machine" || !apiScope) return;
     try {
-      const data = await oemIntelligenceApi.pmLiveSignals(apiScope, opts.settings);
+      const data = await oemIntelligenceApi.pmLiveSignals(apiScope);
       const serial = String(data.id ?? opts.mid);
       const series = liveSignalsToSeries(data, serial);
       if (!series) return;

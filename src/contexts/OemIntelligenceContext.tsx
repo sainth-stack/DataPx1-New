@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   DEFAULT_OEM_SETTINGS,
@@ -31,16 +32,19 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import { useOemApiLoader, type OemDomainIndices, type OemScreenPayload } from "@/hooks/useOemApiLoader";
 import { useMachineCatalog } from "@/contexts/MachineCatalogContext";
-import type { OemKpiCard, OemPlainInsights } from "@/lib/api/oemIntelligence";
+import { oemIntelligenceApi, type OemKpiCard, type OemPlainInsights } from "@/lib/api/oemIntelligence";
 import { apiTone } from "@/lib/oem/apiMappers";
 import type { ComparisonRow } from "@/lib/oem/apiMappers";
 import { pickDefaultMachineId } from "@/lib/machineCatalog";
+import { useDataset } from "@/contexts/DatasetContext";
+import { effectiveOemSettings, type OemSettingSource, type OemRegistrySettingsPayload } from "@/lib/oem/settings";
+import { qk } from "@/lib/queryKeys";
+import { extractApiMessage } from "@/lib/api/scope";
 
 interface PersistedState {
   scope?: OemScope;
   domain?: OemDomain;
   mid?: string;
-  settings?: Partial<OemSettings>;
   actions?: OemAction[];
 }
 
@@ -61,7 +65,10 @@ interface OemIntelligenceContextValue {
   setDomain: (domain: OemDomain) => void;
   setMid: (id: string) => void;
   pickMachine: (mid: string) => void;
-  saveSettings: (settings: OemSettings) => void;
+  saveSettings: (settings: OemSettings) => Promise<void>;
+  settingsLoading: boolean;
+  settingsSaving: boolean;
+  settingSources: Partial<Record<keyof OemSettings, OemSettingSource>>;
   addAction: (type: OemActionType, mid: string, text: string) => void;
   markActionDone: (id: string) => void;
   isQueued: (type: OemActionType, mid: string) => boolean;
@@ -109,17 +116,60 @@ export function OemIntelligenceProvider({ children }: { children: ReactNode }) {
 
   const [scope, setScopeState] = useState<OemScope>(saved.scope ?? "fleet");
   const [mid, setMidState] = useState(saved.mid ?? "");
-  const [settings, setSettings] = useState<OemSettings>({
-    ...DEFAULT_OEM_SETTINGS,
-    ...saved.settings,
-  });
+  const [settings, setSettings] = useState<OemSettings>(DEFAULT_OEM_SETTINGS);
+  const [settingSources, setSettingSources] = useState<
+    Partial<Record<keyof OemSettings, OemSettingSource>>
+  >({});
   const [actions, setActions] = useState<OemAction[]>(saved.actions ?? []);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const domainFromRoute = parseDomainFromPath(location.pathname) ?? "overview";
   const domain = domainFromRoute;
 
+  const { activeRegistryId } = useDataset();
+  const queryClient = useQueryClient();
   const { catalog, findMachine, registryId } = useMachineCatalog();
+
+  const registryKey = activeRegistryId ?? registryId;
+
+  const { data: registrySettingsPayload, isLoading: settingsLoading } = useQuery({
+    queryKey: qk.oemSettings(registryKey),
+    queryFn: () => oemIntelligenceApi.getRegistrySettings(registryKey!),
+    enabled: registryKey != null,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+  });
+
+  useEffect(() => {
+    if (!registrySettingsPayload) return;
+    setSettings(effectiveOemSettings(registrySettingsPayload));
+    setSettingSources(registrySettingsPayload.sources ?? {});
+  }, [registrySettingsPayload]);
+
+  const saveSettingsMutation = useMutation({
+    mutationFn: async (payload: OemSettings) => {
+      if (registryKey == null) {
+        throw new Error("Select a dataset before saving intelligence settings.");
+      }
+      return oemIntelligenceApi.updateRegistrySettings(registryKey, payload);
+    },
+    onSuccess: (data: OemRegistrySettingsPayload) => {
+      setSettings(effectiveOemSettings(data));
+      setSettingSources(data.sources ?? {});
+      queryClient.setQueryData(qk.oemSettings(registryKey), data);
+      void queryClient.invalidateQueries({
+        predicate: (q) =>
+          Array.isArray(q.queryKey) &&
+          q.queryKey[0] === "oem" &&
+          q.queryKey[2] === registryKey &&
+          (q.queryKey[1] === "fleet" || q.queryKey[1] === "screen"),
+      });
+      toast.success("Settings saved for this registry");
+    },
+    onError: (err) => {
+      toast.error(extractApiMessage(err, "Could not save intelligence settings"));
+    },
+  });
 
   const api = useOemApiLoader({
     scope,
@@ -173,7 +223,6 @@ export function OemIntelligenceProvider({ children }: { children: ReactNode }) {
         scope,
         domain,
         mid,
-        settings,
         actions,
         ...patch,
       };
@@ -183,7 +232,7 @@ export function OemIntelligenceProvider({ children }: { children: ReactNode }) {
         /* ignore */
       }
     },
-    [scope, domain, mid, settings, actions],
+    [scope, domain, mid, actions],
   );
 
   useEffect(() => {
@@ -199,7 +248,7 @@ export function OemIntelligenceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     persist({});
-  }, [scope, domain, mid, settings, actions, persist]);
+  }, [scope, domain, mid, actions, persist]);
 
   useEffect(() => {
     if (api.error && apiMode) toast.error(api.error);
@@ -243,10 +292,12 @@ export function OemIntelligenceProvider({ children }: { children: ReactNode }) {
     [domain, location.pathname, navigate],
   );
 
-  const saveSettings = useCallback((ns: OemSettings) => {
-    setSettings(ns);
-    toast.success("Settings saved");
-  }, []);
+  const saveSettings = useCallback(
+    async (ns: OemSettings) => {
+      await saveSettingsMutation.mutateAsync(ns);
+    },
+    [saveSettingsMutation],
+  );
 
   const isQueued = useCallback(
     (type: OemActionType, id: string) =>
@@ -302,6 +353,9 @@ export function OemIntelligenceProvider({ children }: { children: ReactNode }) {
     setMid,
     pickMachine,
     saveSettings,
+    settingsLoading,
+    settingsSaving: saveSettingsMutation.isPending,
+    settingSources,
     addAction,
     markActionDone,
     isQueued,
@@ -314,7 +368,7 @@ export function OemIntelligenceProvider({ children }: { children: ReactNode }) {
     domainInsights: api.screen.insights,
     comparisonRows: api.screen.comparisonRows,
     refreshApi: api.refresh,
-    activeRegistryId: api.activeRegistryId,
+    activeRegistryId: api.activeRegistryId ?? registryKey,
   };
 
   return (
